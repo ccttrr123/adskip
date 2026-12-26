@@ -5,480 +5,691 @@
     表现就是"日志区滚不动"。
 -->
 
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-<androidx.core.widget.NestedScrollView
-    android:id="@+id/mainScroll"
+<io.github.adskip.GlassViewport
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true"
     tools:ignore="HardcodedText">
 
-    <LinearLayout
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/mainScroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="12dp">
+        android:layout_height="match_parent"
+        android:fillViewport="true">
 
-        <!-- ============ 状态 ============ -->
-        <com.google.android.material.card.MaterialCardView
+        <LinearLayout
+            android:id="@+id/pageContent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="1dp">
+            android:orientation="vertical"
+            android:padding="12dp">
+
 
             <LinearLayout
+                android:id="@+id/homePage"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
+                android:orientation="vertical">
+
+                <!-- ============ 状态 ============ -->
+                <FrameLayout
+                    style="@style/GlassPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/statusTitle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:drawablePadding="7dp"
+                                android:textSize="19sp"
+                                android:textStyle="bold"
+                                tools:text="服务未开启" />
+
+                            <!-- 工作态只留这个「设置」；未开启/已停止才显示下面的大主按钮 -->
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/statusSettingsButton"
+                                style="@style/GlassAction"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/status_settings"
+                                android:visibility="gone"
+                                tools:visibility="visible" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/statusDetail"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:lineSpacingExtra="2dp"
+                            android:textSize="14sp"
+                            tools:text="开启后才会开始工作" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/openSettingsButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:text="@string/open_settings" />
+
+                        <TextView
+                            android:id="@+id/hintText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/hint_body"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/statusTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:textSize="18sp"
-                        android:textStyle="bold"
-                        tools:text="服务未开启" />
-
-                    <!-- 工作态只留这个「设置」；未开启/已停止才显示下面的大主按钮 -->
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/statusSettingsButton"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/status_settings"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/statusDetail"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:lineSpacingExtra="2dp"
-                    android:textSize="14sp"
-                    tools:text="开启后才会开始工作" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/openSettingsButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="@string/open_settings" />
-
-                <TextView
-                    android:id="@+id/hintText"
+                    style="@style/GlassPanel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="@string/hint_body"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- ============ Android 17 / ColorOS 17：被清理后台后的恢复指引 ============ -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/helpTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/section_help"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/toggleHelpButton"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/expand" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/helpHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:alpha="0.6"
-                    android:text="@string/help_hint"
-                    android:textSize="12sp" />
-
-                <LinearLayout
-                    android:id="@+id/helpBody"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
                     android:orientation="vertical"
-                    android:visibility="gone">
+                    android:padding="16dp">
 
-                    <TextView
-                        android:id="@+id/helpText"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:lineSpacingExtra="3dp"
-                        android:text="@string/help_body"
-                        android:textSize="14sp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/copyHelpButton"
-                        style="@style/Widget.Material3.Button.TextButton"
+                        <TextView
+                            style="@style/SectionTitle"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:text="今日概览" />
+
+                        <TextView
+                            android:id="@+id/todayDate"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="@string/copy_help" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-        <!-- ============ 统计 ============ -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="1dp">
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
+                            <TextView
+                                android:id="@+id/todaySkipped"
+                                style="@style/MetricValue" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                            <TextView
+                                style="@style/MetricLabel"
+                                android:text="跳过次数" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/todayTime"
+                                style="@style/MetricValue" />
+
+                            <TextView
+                                style="@style/MetricLabel"
+                                android:text="预计节省" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/todayRate"
+                                style="@style/MetricValue" />
+
+                            <TextView
+                                style="@style/MetricLabel"
+                                android:text="成功率" />
+                        </LinearLayout>
+                    </LinearLayout>
 
                     <TextView
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/section_stats"
-                        android:textSize="16sp"
+                        android:layout_marginTop="22dp"
+                        android:text="近 7 天跳过次数"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/copyStatsButton"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/copy_stats" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/resetStatsButton"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:text="@string/reset_stats"
-                        android:textColor="?attr/colorError" />
+                    <io.github.adskip.WeekChart
+                        android:id="@+id/weekChart"
+                        android:layout_width="match_parent"
+                        android:layout_height="132dp"
+                        android:layout_marginTop="8dp" />
                 </LinearLayout>
 
-                <!--
-                    统计刻意**不用**单个等宽 TextView：monospace 字体不含中文字形，
-                    中文会回退到比例字体，"中文=2 个拉丁字符宽"的假设就不成立了 ——
-                    于是中英混排的列怎么补空格都对不齐（这是换掉它的唯一原因）。
-                    改成"每列一个 View + layout_weight"，列边界由布局算出来，与字体无关。
-                -->
                 <LinearLayout
-                    android:id="@+id/statsTable"
+                    style="@style/GlassPanel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="vertical" />
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="16dp">
 
-                <TextView
-                    android:id="@+id/statsEmptyText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center"
-                    android:paddingTop="20dp"
-                    android:paddingBottom="20dp"
-                    android:text="@string/stats_empty"
-                    android:textSize="13sp"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            style="@style/SectionTitle"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:text="最近记录" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/allRecords"
+                            style="@style/GlassAction"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="查看全部" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/recentList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- ============ 规则库（可折叠） ============ -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="1dp">
 
             <LinearLayout
+                android:id="@+id/rulesPage"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:visibility="gone">
 
                 <LinearLayout
+                    style="@style/GlassPanel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="vertical"
+                    android:padding="16dp">
 
                     <TextView
                         android:id="@+id/rulesTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/section_rules"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/toggleRulesButton"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/expand" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/rulesHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:alpha="0.6"
-                    android:text="@string/rules_hint"
-                    android:textSize="12sp"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
-
-                <LinearLayout
-                    android:id="@+id/rulesContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:orientation="vertical"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- ============ 设置与调试（夜间模式 + 高级 ADB 命令） ============ -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/section_settings"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="@string/section_theme"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <!--
-                    刻意**不用** MaterialButtonToggleGroup：它会把三个按钮连成
-                    "一整条带外框的分段控件"，与其它卡片里各自独立的圆角描边按钮不一致。
-                    这里用三个独立按钮 + 代码里控制互斥，外观就和「复制统计」一样。
-                -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/themeFollow"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="@string/theme_follow" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/themeLight"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:layout_marginStart="8dp"
-                        android:text="@string/theme_light" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/themeDark"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:layout_marginStart="8dp"
-                        android:text="@string/theme_dark" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:alpha="0.8"
-                    android:text="@string/label_advanced"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/copyAdbButton"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/copy_adb" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- ============ 调试日志（限高、内部滚动） ============ -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:layout_marginBottom="12dp"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                        style="@style/SectionTitle"
+                        android:text="应用规则" />
 
                     <TextView
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/section_log"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:layout_marginTop="6dp"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:text="@string/rules_hint"
+                        android:textSize="12sp" />
 
-                    <!-- 顺序与样式刻意与统计卡一致：先"复制"，再"清空" -->
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/copyLogButton"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:id="@+id/rulesContainer"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/copy_log" />
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/statsPage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    style="@style/GlassPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        style="@style/SectionTitle"
+                        android:text="跳过记录" />
+
+                    <TextView
+                        android:id="@+id/historyHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:id="@+id/historyList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/clearLogButton"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/moreRecords"
+                        style="@style/GlassAction"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:text="@string/clear_log"
-                        android:textColor="?attr/colorError" />
+                        android:text="查看更多" />
                 </LinearLayout>
 
-                <!--
-                    日志限高 + 内部滚动：以前它跟着内容无限变长，一旦刷起来
-                    整个页面会被日志占满，上面的状态和统计都得翻很久才看得到。
-                -->
-                
+                <!-- ============ 统计 ============ -->
                 <FrameLayout
+                    style="@style/GlassPanel"
                     android:layout_width="match_parent"
-                    android:layout_height="240dp"
-                    android:layout_marginTop="8dp">
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
 
-                    <androidx.core.widget.NestedScrollView
-                        android:id="@+id/logScroll"
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="?attr/colorSurfaceContainerLow"
-                        android:fillViewport="true">
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
 
-                        <TextView
-                            android:id="@+id/logText"
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="monospace"
-                            android:lineSpacingExtra="1dp"
-                            android:padding="8dp"
-                            android:textSize="11sp"
-                            tools:text="(空)" />
-                    </androidx.core.widget.NestedScrollView>
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                    <!-- 底部渐隐：最后一行滚到底时柔和淡出（P2-3） -->
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="28dp"
-                        android:layout_gravity="bottom"
-                        android:background="@drawable/log_bottom_fade"
-                        android:clickable="false"
-                        android:focusable="false" />
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/section_stats"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="17sp"
+                                android:textStyle="bold" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/copyStatsButton"
+                                style="@style/GlassAction"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/copy_stats" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/resetStatsButton"
+                                style="@style/GlassAction"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:text="@string/reset_stats"
+                                android:textColor="?attr/colorError" />
+                        </LinearLayout>
+
+                        <!-- 列宽由实际文字决定。窄屏和大字号下，整表可以横向滚动。 -->
+                        <HorizontalScrollView
+                            android:id="@+id/statsScroll"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:fillViewport="true">
+
+                            <TableLayout
+                                android:id="@+id/statsTable"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:stretchColumns="*" />
+                        </HorizontalScrollView>
+
+                        <TextView
+                            android:id="@+id/statsDiagnostics"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:textSize="12sp"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/statsEmptyText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center"
+                            android:paddingTop="20dp"
+                            android:paddingBottom="20dp"
+                            android:text="@string/stats_empty"
+                            android:textSize="13sp"
+                            android:visibility="gone"
+                            tools:visibility="visible" />
+                    </LinearLayout>
                 </FrameLayout>
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
 
-    </LinearLayout>
+            <LinearLayout
+                android:id="@+id/settingsPage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
 
-</androidx.core.widget.NestedScrollView>
+                <FrameLayout
+                    style="@style/GlassPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
-    <!-- 顶部渐隐：内容滚到状态栏下方时柔和淡出，而不是被一条背景色生硬遮住 -->
-    <View
-        android:id="@+id/topFade"
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="主题设置"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:id="@+id/palettePicker"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:orientation="horizontal" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:text="@string/section_theme"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <!--
+                            刻意**不用** MaterialButtonToggleGroup：它会把三个按钮连成
+                            "一整条带外框的分段控件"，与其它卡片里各自独立的圆角描边按钮不一致。
+                            这里用三个独立按钮 + 代码里控制互斥，外观就和「复制统计」一样。
+                        -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/themeFollow"
+                                style="@style/GlassAction"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1.35"
+                                android:minWidth="0dp"
+                                android:paddingHorizontal="6dp"
+                                android:text="@string/theme_follow" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/themeLight"
+                                style="@style/GlassAction"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:minWidth="0dp"
+                                android:paddingHorizontal="6dp"
+                                android:layout_marginStart="8dp"
+                                android:text="@string/theme_light" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/themeDark"
+                                style="@style/GlassAction"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:minWidth="0dp"
+                                android:paddingHorizontal="6dp"
+                                android:layout_marginStart="8dp"
+                                android:text="@string/theme_dark" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- ============ Android 17 / ColorOS 17：被清理后台后的恢复指引 ============ -->
+                <FrameLayout
+                    style="@style/GlassPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/helpTitle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/section_help"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="17sp"
+                                android:textStyle="bold" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/toggleHelpButton"
+                                style="@style/GlassAction"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/expand" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/helpHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:text="@string/help_hint"
+                            android:textSize="12sp" />
+
+                        <LinearLayout
+                            android:id="@+id/helpBody"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/helpText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:lineSpacingExtra="3dp"
+                                android:text="@string/help_body"
+                                android:textSize="14sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/copyHelpButton"
+                                style="@style/GlassAction"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="@string/copy_help" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </FrameLayout>
+
+                <LinearLayout
+                    style="@style/GlassPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        style="@style/SectionTitle"
+                        android:text="高级设置" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/copyAdbButton"
+                        style="@style/GlassAction"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/copy_adb" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/toggleLogs"
+                        style="@style/GlassAction"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="查看调试日志" />
+                </LinearLayout>
+
+                <!-- ============ 调试日志（限高、内部滚动） ============ -->
+                <FrameLayout
+                    android:id="@+id/logPanel"
+                    android:visibility="gone"
+                    style="@style/GlassPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/section_log"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="17sp"
+                                android:textStyle="bold" />
+
+                            <!-- 顺序与样式刻意与统计卡一致：先"复制"，再"清空" -->
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/copyLogButton"
+                                style="@style/GlassAction"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/copy_log" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/clearLogButton"
+                                style="@style/GlassAction"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:text="@string/clear_log"
+                                android:textColor="?attr/colorError" />
+                        </LinearLayout>
+
+                        <androidx.core.widget.NestedScrollView
+                            android:id="@+id/logScroll"
+                            android:layout_width="match_parent"
+                            android:layout_height="240dp"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/glass_inset"
+                            android:clipToOutline="true"
+                            android:fillViewport="true"
+                            android:scrollbars="vertical">
+
+                            <TextView
+                                android:id="@+id/logText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:lineSpacingExtra="1dp"
+                                android:padding="8dp"
+                                android:textSize="11sp"
+                                tools:text="(空)" />
+                        </androidx.core.widget.NestedScrollView>
+                    </LinearLayout>
+                </FrameLayout>
+            </LinearLayout>
+
+        </LinearLayout>
+
+    </androidx.core.widget.NestedScrollView>
+
+    <LinearLayout
+        android:id="@+id/navigation"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_gravity="top"
-        android:background="@drawable/top_fade"
-        android:clickable="false"
-        android:focusable="false" />
-</FrameLayout>
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginHorizontal="22dp"
+        android:background="@drawable/nav_glass"
+        android:clickable="true"
+        android:importantForAccessibility="no"
+        android:elevation="6dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:padding="5dp">
+
+        <TextView
+            android:id="@+id/navHome"
+            style="@style/GlassTab"
+            android:drawableTop="@drawable/tab_home"
+            android:text="首页" />
+
+        <TextView
+            android:id="@+id/navRules"
+            style="@style/GlassTab"
+            android:drawableTop="@drawable/tab_rules"
+            android:text="规则" />
+
+        <TextView
+            android:id="@+id/navStats"
+            style="@style/GlassTab"
+            android:drawableTop="@drawable/tab_stats"
+            android:text="统计" />
+
+        <TextView
+            android:id="@+id/navSettings"
+            style="@style/GlassTab"
+            android:drawableTop="@drawable/tab_settings"
+            android:text="我的" />
+    </LinearLayout>
+</io.github.adskip.GlassViewport>

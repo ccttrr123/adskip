@@ -98,7 +98,7 @@ class RuleEngine(rules: List<AppRule>) {
             hit += AppRule.EVIDENCE_ACTIVITY_HINT
         }
 
-        if (snapshot.nodes.any { SkipTextMatcher.countdownSeconds(it.label()) != null }) {
+        if (snapshot.nodes.any { (SkipTextMatcher.countdownSeconds(it.label()) ?: 0) > 0 }) {
             hit += AppRule.EVIDENCE_COUNTDOWN
         }
 

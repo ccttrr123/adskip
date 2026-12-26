@@ -45,6 +45,15 @@ class SkipTargetRankerTest {
 
     // ---------------------------------------------------------- 真机：B站
 
+    @Test
+    fun `屏外倒计时副本不抢占屏内的底部按钮`() {
+        val visible = bilibiliRealSkipButton()
+        val outside = listOf(2225 to 2475, -1 to 120, screenW to 120, 120 to -1, 120 to screenH)
+            .map { (x, y) -> node("跳过 5", x, y, viewId = visible.viewId) }
+        assertNull(SkipTargetRanker.pick(outside, screenW, screenH))
+        assertEquals(visible, SkipTargetRanker.pick(outside + visible, screenW, screenH))
+    }
+
     /**
      * 真机原样复制的一条节点：
      *   「跳过 5」TextView#count_down@(888,2363,1160,2499)[可点]

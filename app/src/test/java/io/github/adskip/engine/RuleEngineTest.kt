@@ -330,9 +330,21 @@ class RuleEngineTest {
             clickable = true
         )
 
-        val decision = engine.evaluate(snapshot(nodes = listOf(real)))
+        val originalScreen = snapshot(nodes = listOf(real)).copy(screenWidth = 1216, screenHeight = 2640)
+        val decision = engine.evaluate(originalScreen)
         assertTrue("底部不等于错误，B站 的真按钮就在底部，实际=$decision", decision is Decision.TapNode)
         assertEquals("跳过 5", (decision as Decision.TapNode).node.label())
+        assertTrue(engine.evaluate(snapshot(nodes = listOf(real))) is Decision.Wait)
+    }
+
+    @Test
+    fun `无秒数的跳过文案不能解锁要求倒计时的盲点`() {
+        val engine = RuleEngine(listOf(rule(
+            evidence = listOf(AppRule.EVIDENCE_COUNTDOWN),
+            strategies = listOf(Strategy(Strategy.TAP_RATIO, x = 0.9f, y = 0.1f))
+        )))
+        assertTrue(engine.evaluate(snapshot(nodes = listOf(nodeText("跳过")))) is Decision.Wait)
+        assertTrue(engine.evaluate(snapshot(nodes = listOf(nodeText("跳过 3")))) is Decision.TapPoint)
     }
 
     @Test

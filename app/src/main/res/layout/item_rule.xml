@@ -27,13 +27,14 @@
             android:id="@+id/rulePkg"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:alpha="0.6"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="11sp"
             tools:text="tv.danmaku.bili" />
     </LinearLayout>
 
     <com.google.android.material.materialswitch.MaterialSwitch
         android:id="@+id/ruleSwitch"
+        android:saveEnabled="false"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp" />

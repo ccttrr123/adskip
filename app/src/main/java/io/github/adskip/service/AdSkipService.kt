@@ -18,6 +18,7 @@ import io.github.adskip.engine.RuleEngine
 import io.github.adskip.engine.SkipTextMatcher
 import io.github.adskip.engine.UiNode
 import io.github.adskip.engine.UiSnapshot
+import io.github.adskip.engine.UnconfirmedReason
 import io.github.adskip.engine.VerifyRetryPolicy
 import io.github.adskip.engine.NeverTouch
 import io.github.adskip.rules.RuleRepository
@@ -98,14 +99,6 @@ class AdSkipService : AccessibilityService() {
 
     /** 跨启动拉黑的节点键（连续失败到阈值的），每次启动重新计算 */
     private var blacklistedNodes: Set<String> = emptySet()
-
-    /**
-     * 已经记过"遇到广告"的包（每次被计数的启动最多记一次，作为成功率分母）。
-     *
-     * 用**集合**而不是单个布尔：`dispatch` 是拿 `snapshot.pkg` 去记账的，
-     * 而包名可以在一次启动判定之内切换；按包名各记各的，既不会漏记也不会重复记。
-     */
-    private val adSeenThisLaunch = mutableSetOf<String>()
 
     /** 心跳定时器：每 30 秒报一次"我还在"（见下面的 heartbeatTick） */
     private val heartbeatHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -247,21 +240,11 @@ class AdSkipService : AccessibilityService() {
 
         // 必须对所有包名记录（含无规则的包），否则 A→桌面→A 无法被识别为新的一次启动
         if (tracker.observe(pkg, now)) {
-            // 上一个包的校验已经失去意义，取消这个锁，避免它一直挂着一个不在前台的包
-            awaitingVerifyFor = null
             // 新的一次启动：点击机制的轮换从头开始
             tapAttempts = 0
             failedNodes.clear()
             // 跨启动拉黑屡次失败的节点（否则每次启动都白送一次点击）
             blacklistedNodes = FailedNodeStore.blacklist(this)
-
-            // 注意：**不在这里**清 adSeenThisLaunch。
-            //
-            // 这里判定为"新启动"的依据只是**包名变化**，而统计层还多一道 10 秒去抖：
-            // A →（系统弹窗/输入法抢前台）→ A 会让这里成立、`recordLaunch` 却把它丢掉。
-            // 早期版本就是在这里复位标志，结果广告计数比启动计数还多（真机 `微博 启动=1 有广告=2`）。
-            // 现在由 `recordLaunch` 的返回值决定（见下面 isTarget 分支）：
-            // 只有**真的被计数**的那次启动才开始允许记广告。
 
             // 目标应用重新进入前台 = 新的一次启动，把上一次的成功冷却清掉。
             //
@@ -276,10 +259,7 @@ class AdSkipService : AccessibilityService() {
 
             // 目标应用刚进入前台：重启探测，时间窗从这里算起
             if (::engine.isInitialized && engine.isTarget(pkg)) {
-                val counted = StatsStore.recordLaunch(pkg)
-                // 被计数 → 这次启动可以记一次广告；被去抖丢掉 → 收回名额，
-                // 免得它后面拿着上一次启动留下的资格又记一次广告（正是计数不一致的成因）
-                if (counted) adSeenThisLaunch.remove(pkg) else adSeenThisLaunch.add(pkg)
+                StatsStore.recordLaunch(pkg)
                 stopProbeLoop()
                 startProbeLoop()
             }
@@ -315,6 +295,7 @@ class AdSkipService : AccessibilityService() {
 
     override fun onDestroy() {
         stopProbeLoop()
+        awaitingVerifyFor?.let { StatsStore.recordUnconfirmed(it, UnconfirmedReason.INTERRUPTED) }
         pendingVerify?.let { handler.removeCallbacks(it) }
         handler.removeCallbacksAndMessages(null)
         tracker.reset()
@@ -437,8 +418,8 @@ class AdSkipService : AccessibilityService() {
     // ------------------------------------------------------------ 判定入口
 
     private fun evaluateOnce(pkg: String, now: Long, age: Long) {        // ---------- 四道闸门 ----------
-        // 1) 已点击、校验未回来：绝不再点。这是连点问题的根因修复
-        if (pkg == awaitingVerifyFor) return
+        // 系统弹窗引起的包名抖动不能提前解锁，也不能让下一次点击覆盖待校验的点击。
+        if (awaitingVerifyFor != null) return
         // 2) 刚刚已经成功跳过这个应用：冷却期内不再介入（时间判定，不受包名来回切换影响）
         if (now - (lastSuccessAt[pkg] ?: 0L) < POST_SUCCESS_COOLDOWN_MS) return
         // 3) 全局动作冷却：防止不同事件路径绕过节流导致高频点击
@@ -494,14 +475,9 @@ class AdSkipService : AccessibilityService() {
 
     private fun dispatch(decision: Decision, snapshot: UiSnapshot) {
         // "遇到广告"：本次启动第一次看到可疑跳过目标时记一次（成功率的分母）。
-        // adSeenThisLaunch 的语义是"这个包**这次被计数的启动**已经记过广告了"，
-        // 所以集合里没有它才轮到 StatsStore 再核一遍去抖窗口（见 recordAdSeen 的注释）
         val sawAd = decision is Decision.TapNode || decision is Decision.TapPoint ||
             (decision is Decision.Wait && decision.candidates.isNotEmpty())
-        if (sawAd && snapshot.pkg !in adSeenThisLaunch) {
-            adSeenThisLaunch.add(snapshot.pkg)
-            StatsStore.recordAdSeen(snapshot.pkg)
-        }
+        if (sawAd) StatsStore.recordAdSeen(snapshot.pkg)
         when (decision) {
             is Decision.Ignore -> Unit
 
@@ -610,12 +586,14 @@ class AdSkipService : AccessibilityService() {
     ) {
         val now = SystemClock.uptimeMillis()
         val n = tracker.recordTap()
-        StatsStore.recordClick(snapshot.pkg)
+        val delayMs = tracker.ageMs(now)
+        StatsStore.recordClick(snapshot.pkg, delayMs,
+            SkipTextMatcher.countdownSeconds(node?.label()), byCoordinates = node == null)
         lastActionAt = now
         // 上锁：校验结果回来之前，不再对该包做任何判定
         awaitingVerifyFor = snapshot.pkg
         // 日志里带上"启动后多久才点到"，让"慢"可以被量化而不是凭感觉
-        DebugLog.i("[${tag(snapshot)}] 已点击(第${n}次, 启动后${snapshot.firstSeenAgeMs}ms)：$reason")
+        DebugLog.i("[${tag(snapshot)}] 已点击(第${n}次, 启动后${delayMs}ms)：$reason")
         if (blindAtTap != null) {
             DebugLog.i("[${tag(snapshot)}] 盲点校验基线：${blindAtTap.describe()}")
         }
@@ -686,6 +664,7 @@ class AdSkipService : AccessibilityService() {
             // 跨应用守卫：校验时前台已经是别的应用/我们自己 → 不记结论（宁可少记，也不记假成功）
             val afterPkg = after.activePackage
             if (afterPkg != null && afterPkg != targetPkg) {
+                StatsStore.recordUnconfirmed(targetPkg, UnconfirmedReason.SWITCHED)
                 DebugLog.i(
                     "[$targetPkg] 盲点校验跳过：当前界面属于 $afterPkg，不是目标应用" +
                         " —— 不记成功也不记失败（$reason）"
@@ -695,6 +674,7 @@ class AdSkipService : AccessibilityService() {
             // 没有"点击时"的基线就不判：不能拿"现在看起来正常"直接当成功
             val before = blindAtTap
             if (before == null) {
+                StatsStore.recordUnconfirmed(targetPkg, UnconfirmedReason.UNREADABLE)
                 // 正常不会发生（dispatch 里一定先读 baseline）；真发生了说明调用链被改坏了，
                 // 这里不把它伪装成"读不到"，而是明确不记结论。
                 stopProbeLoop()
@@ -708,6 +688,7 @@ class AdSkipService : AccessibilityService() {
                     val labels = NodeReader.read(rootInActiveWindow).map { it.label() }
                     val confidence = io.github.adskip.engine.LandingPageDetector.detect(labels)
                     if (confidence == io.github.adskip.engine.LandingPageDetector.Confidence.STRONG) {
+                        StatsStore.recordUnconfirmed(targetPkg, UnconfirmedReason.LANDING)
                         val hitWords = io.github.adskip.engine.LandingPageDetector.hits(labels)
                         lastSuccessAt[targetPkg] = SystemClock.uptimeMillis()
                         tapAttempts = 0
@@ -733,6 +714,7 @@ class AdSkipService : AccessibilityService() {
                 }
 
                 is BlindVerifier.Verdict.Unknown -> {
+                    StatsStore.recordUnconfirmed(targetPkg, UnconfirmedReason.UNREADABLE)
                     // 没有观察就没有结论：不记成功也不记失败。
                     // 同时停止探测：连"广告在不在"都读不到时，继续盲点只会在界面上乱点
                     stopProbeLoop()
@@ -754,9 +736,8 @@ class AdSkipService : AccessibilityService() {
         // 1000ms 时 rootInActiveWindow 为空，旧逻辑直接"不记成功也不记失败"。
         // 这种空读通常是瞬时的，给一次 400ms 后的重试就能拿到界面并给出明确结论。
         val verifyRoot = rootInActiveWindow
-        if (verifyRoot == null &&
-            VerifyRetryPolicy.shouldRetry(rootReadable = false, retryCount = retry)
-        ) {
+        val verifyPkg = verifyRoot?.packageName?.toString()
+        if (VerifyRetryPolicy.shouldRetry(rootReadable = !verifyPkg.isNullOrBlank(), retryCount = retry)) {
             awaitingVerifyFor = targetPkg // 重试期间继续锁住，避免事件路径插进来连点
             pendingVerify?.let { handler.removeCallbacks(it) }
             val retryRunnable = Runnable {
@@ -769,8 +750,9 @@ class AdSkipService : AccessibilityService() {
             )
             return
         }
-        val verifyPkg = verifyRoot?.packageName?.toString()
-        if (verifyRoot == null || (verifyPkg != null && verifyPkg != targetPkg)) {
+        if (verifyRoot == null || verifyPkg != targetPkg) {
+            val cause = if (verifyPkg.isNullOrBlank()) UnconfirmedReason.UNREADABLE else UnconfirmedReason.SWITCHED
+            StatsStore.recordUnconfirmed(targetPkg, cause)
             DebugLog.i(
                 "[$targetPkg] 校验跳过：当前界面属于 ${verifyPkg ?: "未知"}，不是目标应用" +
                     " —— 不记成功也不记失败（$reason）"
@@ -797,6 +779,7 @@ class AdSkipService : AccessibilityService() {
             StatsStore.recordVerified(targetPkg, ok = false)
             DebugLog.w("[$targetPkg] 点击后跳过节点仍存在，判定未生效（$reason）")
         } else if (!stillThere && skipLabelStillThere) {
+            StatsStore.recordUnconfirmed(targetPkg, UnconfirmedReason.MOVED)
             markNodeFailed(node)
             DebugLog.w("[$targetPkg] 跳过字样仍在但坐标变了，无法确认是否跳掉 —— 不记成功（$reason）")
         } else if (stillThere) {
@@ -810,6 +793,7 @@ class AdSkipService : AccessibilityService() {
             val confidence = io.github.adskip.engine.LandingPageDetector.detect(labels)
             val hitWords = io.github.adskip.engine.LandingPageDetector.hits(labels)
             if (confidence == io.github.adskip.engine.LandingPageDetector.Confidence.STRONG) {
+                StatsStore.recordUnconfirmed(targetPkg, UnconfirmedReason.LANDING)
                 // 不记成功，也**不记失败**：这份词表还是启发式，宁可少记一次成功，
                 // 也不要把"误点落地页"算成成功 ✗（成功率虚高比少记一次更糟 ✓）
                 node.let { FailedNodeStore.recordSuccess(this, it.nodeKey()) }

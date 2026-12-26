@@ -140,6 +140,8 @@ object SkipTargetRanker {
     ): Boolean {
         // 零尺寸节点没有可点中心
         if (node.width <= 0 || node.height <= 0) return false
+        // 开屏动画可能同时暴露屏外副本。实际手势落点是节点中心。
+        if (node.centerX !in 0 until screenWidth || node.centerY !in 0 until screenHeight) return false
 
         val screenArea = screenWidth.toLong() * screenHeight.toLong()
         if (screenArea <= 0L) return false

@@ -1,7 +1,7 @@
 package io.github.adskip.engine
 
 /**
- * 单个应用的跳过年统计。
+ * 单个应用的跳过统计。
  *
  * 存在的理由很直接：M1 只做日志，导致"成功率"这个数字**根本无法测量** ——
  * 所有结论都是人工跑 adb 一轮轮测出来的，而那种测法有三个偏差：
@@ -22,24 +22,63 @@ data class AppStat(
      * 但也不能用"启动次数"：真机上 B站 一天切到前台 100 次却只弹了十来次广告，
      * 用启动数当分母会算成 7/100，比原来更离谱。
      */
-    val adsSeen: Int = 0
+    val adsSeen: Int = 0,
+    // 保留旧版的原始成功次数。超出分母的历史记录单列，不能抵扣以后的失败。
+    val unpairedOk: Int = (verifiedOk - adsSeen).coerceAtLeast(0),
+    val unconfirmed: Map<UnconfirmedReason, Int> = emptyMap()
 ) {
+    val countedOk: Int get() = verifiedOk - unpairedOk
+
     /** 有校验结论的尝试次数（校验中断的不算） */
     val decided: Int get() = verifiedOk + verifiedFail
 
-    /** 成功率百分比；没有已决样本时返回 null（不能拿 0 次当 0%） */
     /**
      * 成功率 = 成功 ÷ **遇到广告的启动次数**。
      * 没有遇到过广告时返回 null（显示"-"，而不是拿 0 次当 0%）。
      */
     val successRate: Int? get() =
-        if (adsSeen <= 0) null else (verifiedOk * 100 / adsSeen).coerceAtMost(100)
+        percentage(countedOk, adsSeen)
+
+    fun withSuccess(paired: Boolean): AppStat = copy(
+        verifiedOk = verifiedOk + 1,
+        unpairedOk = if (paired) unpairedOk else unpairedOk + 1
+    )
+
+    fun withUnconfirmed(reason: UnconfirmedReason): AppStat =
+        copy(unconfirmed = unconfirmed + (reason to (unconfirmed.getOrDefault(reason, 0) + 1)))
 }
+
+enum class UnconfirmedReason(val label: String) {
+    SWITCHED("切换应用"),
+    UNREADABLE("窗口不可读"),
+    MOVED("跳过位置变化"),
+    LANDING("疑似落地页"),
+    INTERRUPTED("校验中断")
+}
+
+private fun percentage(successes: Int, ads: Int): Int? =
+    if (ads <= 0) null else (successes * 100L / ads).toInt()
 
 /**
  * 统计报表的纯逻辑部分。刻意不含 Android：这样成功率计算和报表格式都能单元测试。
  */
 object StatsReport {
+    fun overall(stats: Collection<AppStat>): String =
+        percentage(stats.sumOf { it.countedOk }, stats.sumOf { it.adsSeen })?.let { "$it%" } ?: "-"
+
+    fun diagnostics(stats: Collection<AppStat>): String = buildList {
+        val extra = stats.sumOf { it.unpairedOk }
+        if (extra > 0) add("另有 ${extra} 次成功未匹配到独立广告，已从成功列和成功率中排除")
+        val reasons = UnconfirmedReason.entries.mapNotNull { reason ->
+            val count = stats.sumOf { it.unconfirmed[reason] ?: 0 }
+            if (count > 0) "${reason.label} $count" else null
+        }.toMutableList()
+        val unknown = stats.sumOf {
+            (it.clicks - it.decided - it.suspectedMisclick - it.unconfirmed.values.sum()).coerceAtLeast(0)
+        }
+        if (unknown > 0) reasons.add("原因未记录 $unknown")
+        if (reasons.isNotEmpty()) add("未确认 · " + reasons.joinToString("，"))
+    }.joinToString("\n")
 
     /**
      * 生成可直接粘贴给人看的报表。
@@ -78,7 +117,7 @@ object StatsReport {
         for ((pkg, s) in rows) {
             totalLaunches += s.launches
             totalClicks += s.clicks
-            totalOk += s.verifiedOk
+            totalOk += s.countedOk
             totalFail += s.verifiedFail
             totalMis += s.suspectedMisclick
 
@@ -86,7 +125,7 @@ object StatsReport {
                 .append(pad(s.launches.toString(), 5))
                 .append(pad(s.adsSeen.toString(), 7))
                 .append(pad(s.clicks.toString(), 6))
-                .append(pad(s.verifiedOk.toString(), 6))
+                .append(pad(s.countedOk.toString(), 6))
                 .append(pad(s.verifiedFail.toString(), 6))
                 .append(pad(s.suspectedMisclick.toString(), 6))
                 .append(s.successRate?.let { "$it%" } ?: "-")
@@ -94,7 +133,7 @@ object StatsReport {
         }
 
         val totalAds = stats.values.sumOf { it.adsSeen }
-        val overall = if (totalAds == 0) "-" else "${(totalOk * 100 / totalAds).coerceAtMost(100)}%"
+        val overall = overall(stats.values)
         sb.append(pad("合计", 14))
             .append(pad(totalLaunches.toString(), 5))
             .append(pad(totalAds.toString(), 7))
@@ -104,6 +143,10 @@ object StatsReport {
             .append(pad(totalMis.toString(), 6))
             .append(overall)
 
+        for ((pkg, stat) in rows) {
+            val detail = diagnostics(listOf(stat))
+            if (detail.isNotEmpty()) sb.append("\n\n").append(nameOf(pkg)).append("  ").append(detail)
+        }
         return sb.toString()
     }
 
@@ -119,13 +162,6 @@ object StatsReport {
 }
 
 /**
- * 统计的本地持久化编码。
- *
- * 刻意不用 Gson：格式就这么简单，自己写反而更稳 ——
- * 不怕以后字段重命名导致旧数据整段读不出来，也省一次反射。
- * 放在 engine 层是为了能脱离 Android 做单元测试（真机上的统计丢过一次就很难发现）。
- */
-/**
  * 判断"这一回算不算一次新的启动"。
  *
  * 为什么需要去抖：服务的启动埋点挂在"前台包名发生变化"上，而包名变化会被
@@ -136,6 +172,26 @@ object StatsReport {
 class LaunchRecorder(private val debounceMs: Long = DEFAULT_DEBOUNCE_MS) {
 
     private val lastAt = mutableMapOf<String, Long>()
+    private val ads = mutableMapOf<String, Ad>()
+
+    // 点击时捕获本次广告。延迟回调只能消耗当时的成功名额。
+    class Ad(val day: Long) {
+        private var succeeded = false
+
+        fun claimSuccess(): Boolean {
+            if (succeeded) return false
+            succeeded = true
+            return true
+        }
+    }
+
+    fun recordAdOnce(pkg: String, nowMs: Long): Boolean {
+        if (!acceptsAd(pkg, nowMs) || pkg in ads) return false
+        ads[pkg] = Ad(SkipHistory.dayAt(nowMs))
+        return true
+    }
+
+    fun currentAd(pkg: String): Ad? = ads[pkg]
 
     /**
      * 每个包"最近这次观察有没有被计成一次新启动"。
@@ -155,6 +211,7 @@ class LaunchRecorder(private val debounceMs: Long = DEFAULT_DEBOUNCE_MS) {
             return false
         }
         lastAt[pkg] = nowMs
+        ads.remove(pkg)
         countedLaunch[pkg] = true
         return true
     }
@@ -181,6 +238,7 @@ class LaunchRecorder(private val debounceMs: Long = DEFAULT_DEBOUNCE_MS) {
 
     fun reset() {
         lastAt.clear()
+        ads.clear()
         countedLaunch.clear()
     }
 
@@ -194,7 +252,8 @@ object StatCodec {
 
     fun encode(map: Map<String, AppStat>): String =
         map.entries.joinToString("\n") { (pkg, s) ->
-            "$pkg|${s.launches}|${s.clicks}|${s.verifiedOk}|${s.verifiedFail}|${s.suspectedMisclick}|${s.adsSeen}"
+            val reasons = s.unconfirmed.entries.joinToString(",") { "${it.key.name}=${it.value}" }
+            "$pkg|${s.launches}|${s.clicks}|${s.verifiedOk}|${s.verifiedFail}|${s.suspectedMisclick}|${s.adsSeen}|${s.unpairedOk}|$reasons"
         }
 
     /** 坏行直接丢弃，不让一条脏数据毁掉整份统计 */
@@ -203,10 +262,19 @@ object StatCodec {
         raw.lineSequence().forEach { line ->
             val f = line.split('|')
             if (f.size < 6 || f[0].isBlank()) return@forEach
-            val nums = f.drop(1).mapNotNull { it.toIntOrNull() }
-            if (nums.size < 5) return@forEach
-            // 旧数据只有 5 个数字（没有 adsSeen），缺失时按 0 处理，不丢历史统计
-            out[f[0]] = AppStat(nums[0], nums[1], nums[2], nums[3], nums[4], nums.getOrElse(5) { 0 })
+            val nums = f.drop(1).take(6).map { it.toIntOrNull()?.takeIf { n -> n >= 0 } ?: return@forEach }
+            val stat = AppStat(nums[0], nums[1], nums[2], nums[3], nums[4], nums.getOrElse(5) { 0 })
+            val reasons = f.getOrNull(8).orEmpty().split(',').mapNotNull { item ->
+                val reason = UnconfirmedReason.entries.find { it.name == item.substringBefore('=') }
+                    ?: return@mapNotNull null
+                val count = item.substringAfter('=').toIntOrNull() ?: return@mapNotNull null
+                if (count > 0) reason to count else null
+            }.toMap()
+            out[f[0]] = stat.copy(
+                unpairedOk = f.getOrNull(7)?.toIntOrNull()?.coerceIn(stat.unpairedOk, stat.verifiedOk)
+                    ?: stat.unpairedOk,
+                unconfirmed = reasons
+            )
         }
         return out
     }

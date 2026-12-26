@@ -1,5 +1,7 @@
 package io.github.adskip.engine
 
+import io.github.adskip.rules.RuleSetParser
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,6 +14,18 @@ import org.junit.Test
  * 语义：节点必须**完全落在**区域内才被采用。
  */
 class RuleEngineBoundsTest {
+
+    @Test
+    fun `内置爱奇艺规则保持原机区域并适配窄屏`() {
+        val rules = RuleSetParser.parse(File("src/main/assets/rules.json").readText())
+        val engine = RuleEngine(rules.rules)
+        fun decide(button: UiNode, w: Int, h: Int) =
+            engine.evaluate(snapshotAt(listOf(button), w, h).copy(pkg = "com.qiyi.video"))
+
+        assertTrue(decide(node("关闭", 900, 60, 1176, 300), 1216, 2640) is Decision.TapNode)
+        assertTrue(decide(node("关闭", 560, 54, 682, 110), 720, 1600) is Decision.TapNode)
+        assertTrue(decide(node("关闭", 40, 54, 160, 110), 720, 1600) is Decision.Wait)
+    }
 
     private val screenW = 1216
     private val screenH = 2640

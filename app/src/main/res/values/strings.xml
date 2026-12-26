@@ -12,7 +12,7 @@
     <string name="collapse">收起</string>
     <string name="rules_hint">关掉的应用不会再被接管。改动在你下次打开该应用时生效。</string>
 
-    <string name="section_stats">跳过统计</string>
+    <string name="section_stats">累计统计</string>
     <string name="section_rules">规则库</string>
     <string name="section_settings">设置与调试</string>
     <string name="label_advanced">高级</string>
@@ -24,7 +24,7 @@
     <string name="confirm">确定</string>
     <string name="cancel">取消</string>
     <string name="reset_stats_confirm_title">清零统计？</string>
-    <string name="reset_stats_confirm_message">所有应用的启动 / 广告 / 点击 / 成功统计都会清空，且无法恢复。</string>
+    <string name="reset_stats_confirm_message">累计统计、每日趋势和跳过记录都会清空，且无法恢复。</string>
     <string name="clear_log_confirm_title">清空调试日志？</string>
     <string name="clear_log_confirm_message">只清空当前日志面板，不影响统计和规则。</string>
 

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="GlassTab">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:paddingVertical">6dp</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:drawablePadding">2dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:focusable">true</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="SectionTitle">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+    <style name="MetricLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+    <style name="MetricValue">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">25sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">13sp</item>
+        <item name="android:autoSizeMaxTextSize">25sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+        <item name="android:maxLines">1</item>
+    </style>
+    <style name="Glacier">
+        <item name="colorPrimary">@color/glass_action</item>
+    </style>
+    <style name="Mint">
+        <item name="colorPrimary">@color/mint_action</item>
+    </style>
+    <style name="Sunset">
+        <item name="colorPrimary">@color/sunset_action</item>
+    </style>
+    <style name="Iris">
+        <item name="colorPrimary">@color/iris_action</item>
+    </style>
+    <style name="GlassPanel">
+        <item name="android:background">@drawable/glass_panel</item>
+        <item name="android:elevation">2dp</item>
+        <item name="android:outlineSpotShadowColor">#55476591</item>
+        <item name="android:outlineAmbientShadowColor">#44476591</item>
+    </style>
+
+    <style name="GlassAction" parent="Widget.Material3.Button.TextButton">
+        <item name="backgroundTint">@color/glass_button</item>
+        <item name="strokeColor">@color/glass_rim</item>
+        <item name="strokeWidth">0.8dp</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:insetTop">7dp</item>
+        <item name="android:insetBottom">7dp</item>
+        <item name="android:minWidth">58dp</item>
+        <item name="android:paddingStart">13dp</item>
+        <item name="android:paddingEnd">13dp</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+</resources>

@@ -1,8 +1,18 @@
 package io.github.adskip
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.graphics.drawable.GradientDrawable
+import android.widget.LinearLayout
+import androidx.activity.OnBackPressedCallback
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.isVisible
+import io.github.adskip.util.Palette
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -19,7 +29,8 @@ import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
-import android.widget.LinearLayout
+import android.widget.TableLayout
+import android.widget.TableRow
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import io.github.adskip.databinding.ActivityMainBinding
@@ -32,65 +43,85 @@ import io.github.adskip.service.AdSkipService
 import io.github.adskip.util.DebugLog
 import io.github.adskip.util.RulePrefs
 import io.github.adskip.engine.HeartbeatPolicy
-import io.github.adskip.engine.ServiceHealth
 import io.github.adskip.engine.ServiceVerdict
 import io.github.adskip.util.ServiceHeartbeat
 import io.github.adskip.util.StatsStore
 import io.github.adskip.util.ThemePrefs
 import kotlin.math.roundToInt
 
-/**
- * 状态 / 统计 / 规则 / 日志四个分区。
- *
- * 版面上做的两处改动是有原因的：
- *   - **规则库默认折叠**：现在有 18 个应用，展开会把页面撑到要翻好几屏，
- *     而它是最不常用的信息（只有排查某个应用时才需要看）
- *   - **日志限高 + 内部滚动**：以前日志跟着内容无限变长，一旦刷起来
- *     上面的状态和统计就得翻很久才看得到
- */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private var ruleSet: RuleSet = RuleSet()
-    private var rulesExpanded = false
+    private enum class Page { HOME, RULES, STATS, SETTINGS }
+
+    private lateinit var dashboard: Dashboard
+    private var currentPage = Page.HOME
+    private var logsExpanded = false
+    private var pulse: ObjectAnimator? = null
+    private val backToHome = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = selectPage(Page.HOME)
+    }
+
+    private val tabs by lazy {
+        mapOf(
+            Page.HOME to (binding.navHome to binding.homePage),
+            Page.RULES to (binding.navRules to binding.rulesPage),
+            Page.STATS to (binding.navStats to binding.statsPage),
+            Page.SETTINGS to (binding.navSettings to binding.settingsPage)
+        )
+    }
 
     /** Android 17 / ColorOS 17 的恢复指引默认折叠，避免首屏过长 */
     private var helpExpanded = false
 
     private val logListener: (String) -> Unit = {
-        renderLog()
+        if (currentPage == Page.SETTINGS && logsExpanded) renderLog()
+        dashboard.render()
         renderStats()
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        // 在 AppCompat 选择日夜资源前恢复偏好，避免冷启动时先闪过系统配色。
+        ThemePrefs.apply(ThemePrefs.mode(newBase))
+        super.attachBaseContext(newBase)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        // P2-4 自动强调色：Android 12+ 跟随系统壁纸/主题取强调色；旧系统自动保持默认紫。
-        // 动态色会连表面色一起改，所以先把中性的表面色 overlay 再盖回去（见 themes.xml 说明）。
+        // 保留系统的辅助色，表面色与主色由应用主题控制。
         runCatching {
             com.google.android.material.color.DynamicColors.applyToActivityIfAvailable(this)
             theme.applyStyle(R.style.ThemeOverlay_AdSkip_NeutralSurfaces, true)
         }
+        theme.applyStyle(ThemePrefs.palette(this).style, true)
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // targetSdk 35 起系统强制"边到边"，内容会画到状态栏底下 —— 时间和图标压住标题，
-        // 看起来就是"上方看不清"。这里用 insets 给根布局留出上下安全区。
-        // 比在 XML 里写 fitsSystemWindows 可靠（NestedScrollView 上它常被忽略）。
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            // 底部留安全区（手势条）
-            view.setPadding(0, 0, 0, bars.bottom)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
-            // 顶部留白加在**滚动内容**上，而不是根布局上 —— 关键区别：
-            //   · 加在根布局上：内容滚到该边界就被硬切，上面露白带（上一版的毛病）
-            //   · 加在内容上：留白随内容一起滚走，往下滚时内容自然会淡入遮罩 ✓
-            // 留白高度取"遮罩高度"而不是状态栏高度：否则静止时第一行标题正好落在遮罩里被淡掉。
-            // 直接读遮罩的实际高度，避免这里和布局里各写一个数字、将来改一处忘一处
-            val fadePx = binding.topFade.layoutParams.height
-            (binding.mainScroll.getChildAt(0) as? View)?.let { content ->
-                content.setPadding(content.paddingLeft, fadePx, content.paddingRight, content.paddingBottom)
-            }
+        // 留白随列表滚动，首尾停稳时避开系统栏。
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(bars.left, 0, bars.right, 0)
+            val navigation = binding.navigation
+            val layout = navigation.layoutParams as android.widget.FrameLayout.LayoutParams
+            layout.bottomMargin = bars.bottom + dp(8f)
+            navigation.layoutParams = layout
+            binding.pageContent.setPadding(dp(12f), bars.top + dp(14f), dp(12f),
+                layout.bottomMargin + navigation.height + dp(16f))
+            binding.root.setStatusBarInset(bars.top)
             insets
+        }
+        binding.navigation.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) ViewCompat.requestApplyInsets(binding.root)
         }
 
         // 状态栏/导航栏的图标颜色必须跟随主题。
@@ -106,7 +137,6 @@ class MainActivity : AppCompatActivity() {
         // 夜间模式：先把持久化的偏好应用上去，再根据当前值点亮对应按钮。
         // setDefaultNightMode 会自己重建界面，所以切换后无需手动重启
         val themeMode = ThemePrefs.mode(this)
-        ThemePrefs.apply(themeMode)
         val initialThemeId = when (themeMode) {
             ThemePrefs.LIGHT -> R.id.themeLight
             ThemePrefs.DARK -> R.id.themeDark
@@ -132,7 +162,7 @@ class MainActivity : AppCompatActivity() {
 
         // 一键复制日志：真机排查全靠它（手机 logcat 缓冲区一两分钟就被系统日志冲光）
         binding.copyLogButton.setOnClickListener {
-            val log = binding.logText.text?.toString().orEmpty()
+            val log = DebugLog.snapshot().takeLast(MAX_LOG_LINES).joinToString("\n")
             if (log.isBlank()) {
                 toast(getString(R.string.nothing_to_copy))
             } else {
@@ -164,13 +194,25 @@ class MainActivity : AppCompatActivity() {
                 R.string.reset_stats_confirm_message
             ) {
                 StatsStore.reset()
+                dashboard.render()
                 renderStats()
                 toast(getString(R.string.stats_reset))
             }
         }
-        binding.toggleRulesButton.setOnClickListener {
-            rulesExpanded = !rulesExpanded
-            renderRules()
+        dashboard = Dashboard(binding, ::displayName)
+        renderPalettePicker()
+        onBackPressedDispatcher.addCallback(this, backToHome)
+        tabs.forEach { (page, pair) -> pair.first.setOnClickListener { selectPage(page) } }
+        binding.allRecords.setOnClickListener { selectPage(Page.STATS) }
+        binding.toggleLogs.setOnClickListener {
+            logsExpanded = !logsExpanded
+            renderLogPanel()
+            if (logsExpanded) binding.mainScroll.post {
+                binding.mainScroll.smoothScrollTo(0, binding.pageContent.height)
+            }
+        }
+        binding.statusDetail.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) renderStatus()
         }
 
         // Android 17 / ColorOS 17：清理后台会杀掉无障碍服务进程，系统随后把无障碍总开关关掉。
@@ -184,62 +226,173 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.help_copied))
         }
 
+        logsExpanded = savedInstanceState?.getBoolean("logsExpanded") ?: false
+        renderLogPanel()
+        val savedPage = savedInstanceState?.getString("page")
+        selectPage(Page.entries.find { it.name == savedPage } ?: Page.HOME)
+        helpExpanded = savedInstanceState?.getBoolean("helpExpanded") ?: false
         renderRules()
         renderHelp()
-        DebugLog.addListener(logListener)
-        renderStatus()
-        renderStats()
-        renderLog()
-        startHeartbeatTicker()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("page", currentPage.name)
+        outState.putBoolean("logsExpanded", logsExpanded)
+        outState.putBoolean("helpExpanded", helpExpanded)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
         super.onResume()
+        DebugLog.addListener(logListener)
         renderStatus()
         renderStats()
-        renderLog()
+        dashboard.render()
+        if (currentPage == Page.SETTINGS && logsExpanded) renderLog()
         startHeartbeatTicker()
     }
 
     override fun onPause() {
+        pulse?.cancel()
+        pulse = null
+        DebugLog.removeListener(logListener)
         // 后台前把统计落盘，避免最后几个计数丢掉
         StatsStore.persistNow()
         stopHeartbeatTicker()
         super.onPause()
     }
 
-    override fun onDestroy() {
-        DebugLog.removeListener(logListener)
-        super.onDestroy()
+    private fun selectPage(page: Page) {
+        currentPage = page
+        backToHome.isEnabled = page != Page.HOME
+        val primary = themeColor(com.google.android.material.R.attr.colorPrimary, getColor(R.color.glass_action))
+        val inactive = themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
+        for ((key, pair) in tabs) {
+            val (tab, content) = pair
+            val selected = key == page
+            content.isVisible = selected
+            tab.isSelected = selected
+            val color = if (selected) primary else inactive
+            tab.setTextColor(color)
+            tab.compoundDrawableTintList = ColorStateList.valueOf(color)
+            tab.background = if (selected) GradientDrawable().apply {
+                cornerRadius = dp(32f).toFloat()
+                setColor(ColorUtils.setAlphaComponent(primary, 35))
+            } else null
+        }
+        binding.mainScroll.scrollTo(0, 0)
+        if (page == Page.SETTINGS && logsExpanded) renderLog()
+        updatePulse()
+    }
+
+    private fun updatePulse() {
+        val dot = binding.statusTitle.compoundDrawablesRelative[0]
+        if (currentPage != Page.HOME || dot == null) {
+            pulse?.cancel()
+            pulse = null
+            dot?.alpha = 255
+        } else if (pulse == null && ValueAnimator.areAnimatorsEnabled()) {
+            pulse = ObjectAnimator.ofInt(dot, "alpha", 255, 125, 255).apply {
+                duration = 2400
+                repeatCount = 2
+                start()
+            }
+        }
+    }
+
+    private fun renderPalettePicker() {
+        val selected = binding.root.palette
+        val primary = themeColor(com.google.android.material.R.attr.colorPrimary, getColor(R.color.glass_action))
+        val normal = themeColor(com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
+        for (palette in Palette.entries) {
+            val active = selected == palette
+            val swatch = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(palette.start, palette.end)).apply {
+                setSize(dp(48f), dp(48f))
+                cornerRadius = dp(17f).toFloat()
+                setStroke(dp(if (active) 2.5f else 1f), if (active) primary else getColor(R.color.glass_rim))
+            }
+            val button = TextView(this).apply {
+                gravity = Gravity.CENTER
+                text = palette.title
+                textSize = 13f
+                setTextColor(if (active) primary else normal)
+                setCompoundDrawablesWithIntrinsicBounds(null, swatch, null, null)
+                compoundDrawablePadding = dp(7f)
+                isSelected = active
+                isFocusable = true
+                setOnClickListener {
+                    if (palette != selected) {
+                        ThemePrefs.setPalette(this@MainActivity, palette)
+                        recreate()
+                    }
+                }
+            }
+            binding.palettePicker.addView(button, LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+    }
+
+    private fun renderLogPanel() {
+        binding.logPanel.isVisible = logsExpanded
+        binding.toggleLogs.text = if (logsExpanded) "收起调试日志" else "查看调试日志"
+        if (logsExpanded) renderLog()
     }
 
     // ------------------------------------------------------------ 渲染
 
+    /** 心跳恢复和服务被关闭时，标题、说明、颜色和按钮须同步更新。 */
     private fun renderStatus() {
         val enabled = isServiceEnabled()
-        binding.statusTitle.text = if (enabled) {
-            getString(R.string.app_name) + " 正在工作"
-        } else {
-            "服务未开启"
+        val age = ServiceHeartbeat.ageMs()
+        val verdict = if (enabled) HeartbeatPolicy.classifyService(
+            connected = ServiceHeartbeat.isConnected(),
+            ageMs = age,
+            uptimeMs = uptimeMs(),
+            graceMs = HEARTBEAT_GRACE_MS
+        ) else null
+        val stopped = verdict == ServiceVerdict.STOPPED
+        val color = if (stopped) com.google.android.material.R.attr.colorError
+            else com.google.android.material.R.attr.colorOnSurface
+        val textColor = themeColor(color, binding.statusTitle.currentTextColor)
+        binding.statusTitle.setTextColor(textColor)
+        val running = verdict == ServiceVerdict.RUNNING
+        if (running != (binding.statusTitle.compoundDrawablesRelative[0] != null)) {
+            binding.statusTitle.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                if (running) R.drawable.service_alive else 0, 0, 0, 0
+            )
         }
-        binding.statusDetail.text = if (enabled) {
-            "已接管 ${ruleSet.rules.count { it.enabled }} 个应用的开屏广告"
-        } else {
-            "开启后才会开始工作"
-        }
+        updatePulse()
+        binding.statusDetail.setTextColor(textColor)
         binding.hintText.visibility = if (enabled) View.GONE else View.VISIBLE
-        setStatusActions(working = enabled)
-        renderHeartbeat()
+        setStatusActions(working = enabled && !stopped)
+        when (verdict) {
+            null -> {
+                binding.statusTitle.text = "服务未开启"
+                binding.statusDetail.text = "开启后才会开始工作"
+            }
+            ServiceVerdict.CHECKING -> {
+                binding.statusTitle.setText(R.string.app_name)
+                binding.statusDetail.text = "正在检查服务状态…"
+            }
+            ServiceVerdict.STOPPED -> {
+                binding.statusTitle.text = "服务已停止"
+                val lastSeen = if (age >= 0) "最后活跃 ${HeartbeatPolicy.describeAge(age)}。" else ""
+                binding.statusDetail.text = lastSeen + "请在无障碍设置里重新开启「广告跳过」。"
+            }
+            ServiceVerdict.RUNNING -> {
+                binding.statusTitle.text = getString(R.string.app_name) + " 正在工作"
+                val count = ruleSet.rules.count { it.enabled }
+                val summary = "已接管 $count 个应用"
+                val detail = binding.statusDetail
+                // 按最长的心跳文案决定是否分行，避免秒数在一位和两位间变化时整页跳动。
+                val required = detail.paint.measureText("$summary · 最后活跃 88 秒前")
+                val separator = if (detail.width > 0 && required > detail.width) "\n" else " · "
+                detail.text = "$summary${separator}最后活跃 ${HeartbeatPolicy.describeAge(age)}"
+            }
+        }
     }
 
-    /**
-     * 状态卡操作区按服务状态切换（P1-1）。
-     *
-     * - 工作态：不再让「打开无障碍设置」和「复制 ADB 授权命令」占据主视觉，
-     *   只留标题右侧一个小「设置」；
-     * - 未开启 / 已停止：这时用户才真的需要「打开无障碍设置」，主按钮和 ADB 命令都显示。
-     *   （ADB 命令本来就只在"装/救"时用得上，工作态挂着它只会增加噪音。）
-     */
     private fun setStatusActions(working: Boolean) {
         binding.statusSettingsButton.visibility = if (working) View.VISIBLE else View.GONE
         binding.openSettingsButton.visibility = if (working) View.GONE else View.VISIBLE
@@ -255,20 +408,21 @@ class MainActivity : AppCompatActivity() {
     private fun styleThemeButtons(checkedId: Int) {
         val primary = themeColor(com.google.android.material.R.attr.colorPrimary, 0xFF6750A4.toInt())
         val onPrimary = themeColor(com.google.android.material.R.attr.colorOnPrimary, 0xFFFFFFFF.toInt())
-        val strokePx = resources.displayMetrics.density.toInt().coerceAtLeast(1)
+        val glass = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.glass_button))
         listOf(
             binding.themeFollow to R.id.themeFollow,
             binding.themeLight to R.id.themeLight,
             binding.themeDark to R.id.themeDark
         ).forEach { (button, id) ->
-            if (id == checkedId) {
+            button.isSelected = id == checkedId
+            if (button.isSelected) {
                 button.backgroundTintList = ColorStateList.valueOf(primary)
                 button.setTextColor(onPrimary)
                 button.strokeWidth = 0
             } else {
-                button.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                button.backgroundTintList = glass
                 button.setTextColor(primary)
-                button.strokeWidth = strokePx
+                button.strokeWidth = dp(0.8f)
             }
         }
     }
@@ -284,68 +438,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 心跳提示。
-     *
-     * renderStatus 只看设置里的"已启用"字符串 —— 服务被系统回收之后那个字符串**仍然是"已启用"**，
-     * 于是界面显示"正在工作"，而那是在骗人（真机验证过：enabled=1、服务名在列表里，
-     * 但 Bound services:{} 且进程不存在）。
-     * 这里用心跳把真相盖上去。
-     *
-     * 判据是**两个条件都要满足**（2026-10-17 改）：
-     *   - `isConnected()`：服务实例报"我在"（精确、不受休眠影响）
-     *   - 心跳还新鲜（`ageMs` 在阈值内）：兜住"标志为真但服务其实已经没了"
-     *
-     * 为什么不能只看 `isConnected()`：这个布尔量一旦被置假就可能**恢复不了**。
-     * 真机上撞到过 —— ColorOS 频繁触发 `onUnbind`，标志被置假，而服务其实一直在工作、
-     * 心跳一直在报，界面却死咬「⚠ 服务已停止」并每隔几秒弹一次 Toast。
-     * 反过来也不能只看心跳新鲜度：服务进程还活着但实例已销毁时，定时器可能还在报，
-     * 单看时间会误报"正在工作"。两个都看，任一条不成立才敢说停了。
-     */
-    private fun renderHeartbeat() {
-        if (headlineColor == 0) headlineColor = binding.statusTitle.currentTextColor
-
-        if (!isServiceEnabled()) {
-            binding.statusTitle.setTextColor(headlineColor)
-            binding.statusDetail.setTextColor(headlineColor)
-            return
-        }
-
-        val verdict = HeartbeatPolicy.classifyService(
-            connected = ServiceHeartbeat.isConnected(),
-            ageMs = ServiceHeartbeat.ageMs(),
-            uptimeMs = uptimeMs(),
-            graceMs = HEARTBEAT_GRACE_MS
-        )
-        when (verdict) {
-            // 刚打开界面时系统可能还在绑定服务，先不下结论
-            ServiceVerdict.CHECKING -> binding.statusDetail.text = "正在检查服务状态…"
-
-            ServiceVerdict.STOPPED -> showServiceStopped()
-
-            ServiceVerdict.RUNNING -> {
-                // 时间戳只在新鲜时展示：休眠期间定时器会被系统推迟，
-                // 拿一个不新鲜的秒数去吓唬人没有意义（连着就是连着）
-                binding.statusTitle.setTextColor(headlineColor)
-                binding.statusDetail.setTextColor(headlineColor)
-                val age = ServiceHeartbeat.ageMs()
-                val suffix = "（最后活跃 ${HeartbeatPolicy.describeAge(age)}）"
-                binding.statusDetail.text =
-                    "已接管 ${ruleSet.rules.count { it.enabled }} 个应用的开屏广告$suffix"
-            }
-        }
-    }
-
-    private fun showServiceStopped() {
-        val age = ServiceHeartbeat.ageMs()
-        setStatusActions(working = false)
-        binding.statusTitle.setTextColor(headlineWarning)
-        binding.statusTitle.text = "⚠ 服务已停止"
-        binding.statusDetail.setTextColor(headlineWarning)
-        binding.statusDetail.text = (if (age >= 0) "最后活跃 ${HeartbeatPolicy.describeAge(age)}。" else "") +
-            "请到「无障碍」里把「广告跳过」关掉再打开（展开下方「无障碍被系统关掉了？」看完整步骤）"
-    }
-
     private fun uptimeMs(): Long = android.os.SystemClock.elapsedRealtime() - createdAt
 
     /**
@@ -355,23 +447,14 @@ class MainActivity : AppCompatActivity() {
      */
     private fun startHeartbeatTicker() {
         heartbeatHandler.removeCallbacks(heartbeatTicker)
-        heartbeatHandler.post(heartbeatTicker)
+        heartbeatHandler.postDelayed(heartbeatTicker, HEARTBEAT_REFRESH_MS)
     }
 
     private fun stopHeartbeatTicker() {
         heartbeatHandler.removeCallbacks(heartbeatTicker)
     }
 
-    /**
-     * 把统计画成**真表格**：表头行 + 每个应用一行 + 合计行。
-     *
-     * 为什么不再用一个等宽 TextView（原先的做法）：monospace **不含中文字形**，
-     * 中文会回退到比例字体，于是"中文占 2 个拉丁字符宽"这个前提不成立 ——
-     * `StatsReport.pad()` 已经按显示宽度补齐了，画面照样是歪的。算法修不了，只能换渲染方式。
-     * 这里每列一格 View + layout_weight，列边界由布局算，与字体无关。
-     *
-     * 「复制统计」走的仍然是 [StatsReport.build]（纯文本，粘到聊天里也不会散），两者互不影响。
-     */
+    /** 界面由 TableLayout 统一对齐各列，复制时仍使用 StatsReport。 */
     private fun renderStats() {
         val stats = StatsStore.snapshot()
         val rows = stats.entries
@@ -380,7 +463,7 @@ class MainActivity : AppCompatActivity() {
             .sortedWith(
                 compareByDescending<Map.Entry<String, AppStat>> { it.value.adsSeen > 0 }
                     .thenByDescending { it.value.adsSeen }
-                    .thenByDescending { it.value.verifiedOk }
+                    .thenByDescending { it.value.countedOk }
                     .thenByDescending { it.value.clicks }
                     .thenBy { displayName(it.key) }
             )
@@ -390,8 +473,11 @@ class MainActivity : AppCompatActivity() {
         // 空态时「复制统计 / 清零」没有意义：隐藏按钮，只留引导文案（P1-2）
         binding.copyStatsButton.visibility = if (empty) View.GONE else View.VISIBLE
         binding.resetStatsButton.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.statsTable.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.statsScroll.visibility = if (empty) View.GONE else View.VISIBLE
         binding.statsTable.removeAllViews()
+        val diagnostics = StatsReport.diagnostics(stats.values)
+        binding.statsDiagnostics.text = diagnostics
+        binding.statsDiagnostics.visibility = if (diagnostics.isEmpty()) View.GONE else View.VISIBLE
         if (empty) return
 
         val table = binding.statsTable
@@ -410,7 +496,7 @@ class MainActivity : AppCompatActivity() {
                     stat.launches.toString(),
                     stat.adsSeen.toString(),
                     stat.clicks.toString(),
-                    stat.verifiedOk.toString(),
+                    stat.countedOk.toString(),
                     stat.verifiedFail.toString(),
                     stat.suspectedMisclick.toString(),
                     stat.successRate?.let { "$it%" } ?: "-"
@@ -421,8 +507,8 @@ class MainActivity : AppCompatActivity() {
         // 合计口径与 StatsReport 保持一致：有广告数把**所有**应用加起来，
         // 而不只是表里这几行 —— 否则两处的合计会对不上，说不清哪个是真的
         val totalAds = stats.values.sumOf { it.adsSeen }
-        val totalOk = stats.values.sumOf { it.verifiedOk }
-        val overall = if (totalAds == 0) "-" else "${(totalOk * 100 / totalAds).coerceAtMost(100)}%"
+        val totalOk = stats.values.sumOf { it.countedOk }
+        val overall = StatsReport.overall(stats.values)
         addStatsDivider(table)
         addStatsRow(
             table,
@@ -440,42 +526,21 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /**
-     * 画一行统计。
-     *
-     * 列宽按 [STATS_WEIGHTS] 分配，数字一律**右对齐**（表格里数字的惯例，
-     * 也让"位数不同的数字"之间的比较不费眼），应用名左对齐。
-     *
-     * 每格左右各留 [STATS_CELL_PAD_DP]：不留的话表头会顶满整列 ——
-     * 真机上"启动有广告"会糊成一个词（表头 3 个汉字比数字还宽，列宽其实是被表头定死的）。
-     *
-     * 应用名限一行 + 末尾省略：名字长的应用（比如"掌上无畏契约"）宁可截断，
-     * 也不能换行 —— 一换行整行的行高就不一样了，表格立刻又变得难读。
-     */
     private fun addStatsRow(
-        table: LinearLayout,
+        table: TableLayout,
         cells: List<String>,
         header: Boolean = false
     ) {
-        val row = LinearLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            orientation = LinearLayout.HORIZONTAL
-            // 表头与合计行上下各留多一点：让它们和中间的数据行分开
-            // （真正把它们切开的是 [addStatsDivider] 那条线，这里只是配合）
+        val row = TableRow(this).apply {
             setPadding(0, dp(if (header) 6f else 4f), 0, dp(if (header) 6f else 4f))
         }
 
         cells.forEachIndexed { index, text ->
             row.addView(TextView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT)
-                    .apply { weight = STATS_WEIGHTS[index] }
                 this.text = text
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (header) STATS_HEADER_SP else STATS_TEXT_SP)
                 maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface, currentTextColor))
                 gravity = if (index == 0) Gravity.START else Gravity.END
                 setPadding(dp(STATS_CELL_PAD_DP), 0, dp(STATS_CELL_PAD_DP), 0)
                 setLineSpacing(0f, STATS_LINE_SPACING)
@@ -491,19 +556,14 @@ class MainActivity : AppCompatActivity() {
      * 不直接用 `?attr/colorOutlineVariant` —— 实测它在这个主题里解析成 0（全透明），
      * 等于画了个看不见的 View。所以显式给色：浅色用中性灰，深色由 `values-night` 覆盖。
      */
-    private fun addStatsDivider(table: LinearLayout) {
+    private fun addStatsDivider(table: TableLayout) {
         table.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(1f)
-            )
+            layoutParams = TableLayout.LayoutParams(TableLayout.LayoutParams.MATCH_PARENT, dp(1f))
             setBackgroundColor(
                 androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.stats_divider)
             )
         })
     }
-
-    private fun dp(value: Int): Int = dp(value.toFloat())
 
     private fun dp(value: Float): Int =
         (value * resources.displayMetrics.density).roundToInt()
@@ -516,32 +576,21 @@ class MainActivity : AppCompatActivity() {
      * 得不偿失。直接往 LinearLayout 里塞行反而更简单、更稳。
      */
     private fun renderRules() {
-        binding.toggleRulesButton.setText(if (rulesExpanded) R.string.collapse else R.string.expand)
-        val visible = if (rulesExpanded) View.VISIBLE else View.GONE
-        binding.rulesContainer.visibility = visible
-        binding.rulesHint.visibility = visible
-        binding.rulesTitle.text = "${getString(R.string.section_rules)} ${ruleSet.rules.size} 条" +
-            " · 启用 ${ruleSet.rules.count { it.enabled }}"
+        val apps = ruleSet.rules.filterNot { it.pkg == DEMO_PKG }
+        binding.rulesTitle.text = "${getString(R.string.section_rules)} ${apps.size} 条 · 启用 ${apps.count { it.enabled }}"
 
-        if (!rulesExpanded) return
         if (binding.rulesContainer.childCount > 0) return
 
-        ruleSet.rules.forEach { rule ->
+        apps.forEach { rule ->
             val row = ItemRuleBinding.inflate(layoutInflater, binding.rulesContainer, false)
             row.ruleName.text = rule.name ?: rule.pkg
             row.rulePkg.text = rule.pkg
             row.ruleSwitch.isChecked = rule.enabled
 
-            // 内置的示例规则不参与用户开关：它带着盲点坐标和返回键兜底，
-            // 万一被误开就会在真实设备上乱点
-            if (rule.pkg == DEMO_PKG) {
-                row.ruleSwitch.isEnabled = false
-                row.ruleName.text = (rule.name ?: rule.pkg) + "（示例，不可开启）"
-            } else {
-                row.ruleSwitch.setOnCheckedChangeListener { _, checked ->
-                    RulePrefs.setEnabled(this, rule.pkg, checked)
-                    reloadRules()
-                }
+            row.ruleSwitch.contentDescription = row.ruleName.text
+            row.ruleSwitch.setOnCheckedChangeListener { _, checked ->
+                RulePrefs.setEnabled(this, rule.pkg, checked)
+                reloadRules()
             }
             binding.rulesContainer.addView(row.root)
         }
@@ -550,7 +599,6 @@ class MainActivity : AppCompatActivity() {
     /** 开关变更后重新加载规则，并按新的启用状态刷新界面 */
     private fun reloadRules() {
         ruleSet = RuleRepository(this).load()
-        binding.rulesContainer.removeAllViews()
         renderRules()
         renderStatus()
         renderStats()
@@ -578,7 +626,10 @@ class MainActivity : AppCompatActivity() {
      * 行格式是 DebugLog 固定输出 "HH:mm:ss.SSS I/W/E message"，级别字符固定在 index 13。
      */
     private fun renderLog() {
+        val followLatest = !binding.logScroll.canScrollVertically(1)
         val lines = DebugLog.snapshot()
+        binding.copyLogButton.isEnabled = lines.isNotEmpty()
+        binding.clearLogButton.isEnabled = lines.isNotEmpty()
         if (lines.isEmpty()) {
             binding.logText.text = "(暂无日志。开启服务后打开一个有开屏广告的应用，这里会显示判定过程)"
         } else {
@@ -586,6 +637,7 @@ class MainActivity : AppCompatActivity() {
             val error = themeColor(com.google.android.material.R.attr.colorError, 0xFFD32F2F.toInt())
             val styled = SpannableStringBuilder()
             lines.takeLast(MAX_LOG_LINES).forEach { line ->
+                if (styled.isNotEmpty()) styled.append('\n')
                 val start = styled.length
                 styled.append(line)
                 val level = line.getOrNull(13)
@@ -602,12 +654,12 @@ class MainActivity : AppCompatActivity() {
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                 }
-                styled.append('\n')
             }
             binding.logText.text = styled
         }
-        // 新日志追加后滚到底部，否则看到的永远是最早那几行
-        binding.logScroll.post { binding.logScroll.fullScroll(View.FOCUS_DOWN) }
+        if (followLatest) {
+            binding.logScroll.post { binding.logScroll.scrollTo(0, binding.logText.height) }
+        }
     }
 
     private fun displayName(pkg: String): String =
@@ -699,12 +751,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val createdAt = android.os.SystemClock.elapsedRealtime()
-    private var headlineColor = 0
-    private val headlineWarning = 0xFFD32F2F.toInt()
     private val heartbeatHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val heartbeatTicker = object : Runnable {
         override fun run() {
-            renderHeartbeat()
+            renderStatus()
+            dashboard.render()
             heartbeatHandler.postDelayed(this, HEARTBEAT_REFRESH_MS)
         }
     }
@@ -715,19 +766,8 @@ class MainActivity : AppCompatActivity() {
         const val HEARTBEAT_REFRESH_MS = 5_000L
         const val HEARTBEAT_GRACE_MS = 4_000L
 
-        /**
-         * 统计表 8 列的宽度比例，顺序与表头一致：
-         * 应用 / 启动 / 有广告 / 点击 / 成功 / 失败 / 误点 / 成功率。
-         *
-         * 数字列给 1.4（不是更窄）：表头最宽的"有广告/成功率"是 3 个汉字，
-         * **表头比数字宽**，所以列宽其实是被表头定死的（[STATS_HEADER_SP] 下约 32dp）。
-         * 名字列 3.2 够放最长应用名"掌上无畏契约"（约 78dp，实际 107dp）。
-         */
-        val STATS_WEIGHTS = floatArrayOf(3.2f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f)
-
-        /** 数字 10sp；表头 9sp —— 表头密度高，小一档才留得出列间空隙（真机上看不出发虚） */
-        const val STATS_TEXT_SP = 10f
-        const val STATS_HEADER_SP = 9f
+        const val STATS_TEXT_SP = 11f
+        const val STATS_HEADER_SP = 10f
 
         /** 每格左右留白：表头汉字之间就靠它分开，不留会糊成"启动有广告" */
         const val STATS_CELL_PAD_DP = 2f

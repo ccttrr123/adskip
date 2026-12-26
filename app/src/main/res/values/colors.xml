@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="mint_action">#006759</color>
+    <color name="sunset_action">#AA3549</color>
+    <color name="iris_action">#643ABA</color>
+    <color name="nav_glass">#F2FAFCFF</color>
+    <color name="glass_top">#D9FFFFFF</color>
+    <color name="glass_middle">#86FFFFFF</color>
+    <color name="glass_bottom">#B0F7FBFF</color>
+    <color name="glass_rim">#E6FFFFFF</color>
+    <color name="glass_button">#88FFFFFF</color>
+    <color name="glass_inset">#498FAED9</color>
+    <color name="glass_action">#115BC1</color>
+    <color name="service_alive">#009D71</color>
+    <color name="service_halo">#3724C891</color>
     <color name="ic_launcher_background">#1F2933</color>
 
     <!--

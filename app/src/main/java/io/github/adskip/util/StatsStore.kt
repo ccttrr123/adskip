@@ -1,9 +1,15 @@
 package io.github.adskip.util
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import io.github.adskip.engine.AppStat
 import io.github.adskip.engine.LaunchRecorder
 import io.github.adskip.engine.StatCodec
+import io.github.adskip.engine.SkipHistory
+import io.github.adskip.engine.SkipRecord
+import io.github.adskip.engine.SkipResult
+import io.github.adskip.engine.UnconfirmedReason
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -17,9 +23,23 @@ object StatsStore {
 
     private const val PREF = "adskip_stats"
     private const val KEY = "stats_v1"
+    private const val HISTORY = "history_v1"
 
     private val stats = ConcurrentHashMap<String, AppStat>()
     private val launchRecorder = LaunchRecorder()
+    private data class PendingClick(
+        val pkg: String,
+        val ad: LaunchRecorder.Ad?,
+        val timestamp: Long,
+        val delayMs: Long,
+        val seconds: Int?,
+        val byCoordinates: Boolean
+    )
+    private var pending: PendingClick? = null
+    private var history = SkipHistory()
+
+    fun week() = history.week()
+    fun records() = history.records()
 
     private var appContext: Context? = null
     private var sessionStartMs: Long = System.currentTimeMillis()
@@ -38,7 +58,11 @@ object StatsStore {
     }
 
     /** 记录一次点击注入 */
-    fun recordClick(pkg: String) = update(pkg) { it.copy(clicks = it.clicks + 1) }
+    fun recordClick(pkg: String, delayMs: Long, seconds: Int?, byCoordinates: Boolean) {
+        pending = PendingClick(pkg, launchRecorder.currentAd(pkg), System.currentTimeMillis(),
+            delayMs, seconds?.takeIf { it > 0 }, byCoordinates)
+        update(pkg) { it.copy(clicks = it.clicks + 1) }
+    }
 
     /**
      * 本次启动第一次看到可疑跳过目标 —— 成功率的分母（每次启动最多记一次）。
@@ -48,19 +72,38 @@ object StatsStore {
      * 于是广告计数比启动计数还多。分母虚高会把成功率压低，这是**会误导 M1→M2 取舍**的错误。
      */
     fun recordAdSeen(pkg: String, nowMs: Long = System.currentTimeMillis()) {
-        if (!launchRecorder.acceptsAd(pkg, nowMs)) return
+        if (!launchRecorder.recordAdOnce(pkg, nowMs)) return
+        history.sawAd(requireNotNull(launchRecorder.currentAd(pkg)).day)
         update(pkg) { it.copy(adsSeen = it.adsSeen + 1) }
     }
 
     /** 记录一次校验结论 */
-    fun recordVerified(pkg: String, ok: Boolean) = update(pkg) {
-        if (ok) it.copy(verifiedOk = it.verifiedOk + 1) else it.copy(verifiedFail = it.verifiedFail + 1)
+    private fun finish(pkg: String, result: SkipResult, reason: UnconfirmedReason? = null) {
+        val click = pending?.takeIf { it.pkg == pkg } ?: return
+        pending = null
+        val outcome = if (result == SkipResult.SUCCESS && click.ad?.claimSuccess() != true) {
+            SkipResult.EXTRA
+        } else result
+        history.finish(SkipRecord(pkg, click.timestamp, click.delayMs, click.seconds,
+            click.byCoordinates, outcome, reason), click.ad?.day)
+        update(pkg) { stat ->
+            when (outcome) {
+                SkipResult.SUCCESS, SkipResult.EXTRA -> stat.withSuccess(outcome == SkipResult.SUCCESS)
+                SkipResult.FAILED -> stat.copy(verifiedFail = stat.verifiedFail + 1)
+                SkipResult.UNCONFIRMED -> stat.withUnconfirmed(requireNotNull(reason))
+                SkipResult.MISCLICK -> stat.copy(suspectedMisclick = stat.suspectedMisclick + 1)
+            }
+        }
+        persistNow()
     }
 
-    /** 记录一次疑似误点（前台跳到了别的包） */
-    fun recordMisclick(pkg: String) = update(pkg) {
-        it.copy(suspectedMisclick = it.suspectedMisclick + 1)
-    }
+    fun recordVerified(pkg: String, ok: Boolean) =
+        finish(pkg, if (ok) SkipResult.SUCCESS else SkipResult.FAILED)
+
+    fun recordUnconfirmed(pkg: String, reason: UnconfirmedReason) =
+        finish(pkg, SkipResult.UNCONFIRMED, reason)
+
+    fun recordMisclick(pkg: String) = finish(pkg, SkipResult.MISCLICK)
 
     fun snapshot(): Map<String, AppStat> = HashMap(stats)
 
@@ -68,7 +111,11 @@ object StatsStore {
         ((System.currentTimeMillis() - sessionStartMs) / 60_000L).coerceAtLeast(0L)
 
     fun reset() {
+        pending = null
+        flushScheduled = false
+        handler.removeCallbacks(flush)
         stats.clear()
+        history = SkipHistory()
         launchRecorder.reset()
         appContext?.getSharedPreferences(PREF, Context.MODE_PRIVATE)?.edit()?.clear()?.apply()
         sessionStartMs = System.currentTimeMillis()
@@ -76,9 +123,11 @@ object StatsStore {
 
     /** 从磁盘恢复。服务启动时调一次即可 */
     fun load(context: Context) {
+        if (appContext != null) return
         appContext = context.applicationContext
-        if (stats.isNotEmpty()) return
-        val raw = context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, null) ?: return
+        val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        history = SkipHistory.decode(prefs.getString(HISTORY, null))
+        val raw = prefs.getString(KEY, null) ?: return
         StatCodec.decode(raw).forEach { (pkg, stat) -> stats[pkg] = stat }
         sessionStartMs = System.currentTimeMillis()
     }
@@ -90,26 +139,28 @@ object StatsStore {
         persistDebounced()
     }
 
-    private var lastPersistAt = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private var flushScheduled = false
+    private val flush = Runnable { persistNow() }
 
     /**
      * 防抖写入：内容变化事件密集时不可能每次都落盘。
      * 2 秒一次足够（统计丢几秒无所谓），但能避免在主线程上频繁写文件。
      */
     private fun persistDebounced() {
-        val now = System.currentTimeMillis()
-        if (now - lastPersistAt < 2_000L) return
-        lastPersistAt = now
-        persistNow()
+        if (!flushScheduled) flushScheduled = handler.postDelayed(flush, 2_000L)
     }
 
     /** 服务断开、界面暂停时调一次，确保最后几个计数不丢 */
     fun persistNow() {
+        flushScheduled = false
+        handler.removeCallbacks(flush)
         val ctx = appContext ?: return
         runCatching {
             ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY, StatCodec.encode(stats))
+                .putString(HISTORY, history.encode())
                 .apply()
         }
     }

@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="mint_action">#72F7CC</color>
+    <color name="sunset_action">#FFB398</color>
+    <color name="iris_action">#DCBCFF</color>
+    <color name="nav_glass">#F21B2133</color>
+    <color name="glass_top">#AA394867</color>
+    <color name="glass_middle">#831A233C</color>
+    <color name="glass_bottom">#9C273257</color>
+    <color name="glass_rim">#4DDAE9FF</color>
+    <color name="glass_button">#24D0E1FF</color>
+    <color name="glass_inset">#49010A20</color>
+    <color name="glass_action">#B4D9FF</color>
+    <color name="service_alive">#60F7BE</color>
+    <color name="service_halo">#453CEEBC</color>
     <!-- 深色底上要更亮才看得见（浅色的 #331A1C1E 在深色卡片上等于没有） -->
     <color name="stats_divider">#40FFFFFF</color>
 

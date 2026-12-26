@@ -13,6 +13,59 @@ import org.junit.Test
  * 而实际上只是还没遇到过广告。这种误判会直接影响 M1→M2 的取舍。
  */
 class StatsReportTest {
+    @Test
+    fun `同一次广告只计一次成功_去抖和延迟回调不串到下次启动`() {
+        val recorder = LaunchRecorder()
+        val pkg = "com.zzw.october"
+        assertTrue(recorder.shouldRecord(pkg, 0))
+        assertTrue(recorder.recordAdOnce(pkg, 100))
+        assertFalse(recorder.recordAdOnce(pkg, 150))
+        val first = requireNotNull(recorder.currentAd(pkg))
+        assertFalse(recorder.shouldRecord(pkg, 200))
+        assertFalse(recorder.recordAdOnce(pkg, 300))
+        assertEquals(first, recorder.currentAd(pkg))
+        assertTrue(recorder.shouldRecord(pkg, 10_000))
+        assertNull(recorder.currentAd(pkg))
+        assertTrue(recorder.recordAdOnce(pkg, 10_100))
+        assertTrue(first.claimSuccess())
+        assertFalse(first.claimSuccess())
+        assertTrue(requireNotNull(recorder.currentAd(pkg)).claimSuccess())
+        recorder.reset()
+        assertNull(recorder.currentAd(pkg))
+    }
+
+    @Test
+    fun `旧版超额成功保留原始值且不会抵扣之后的失败`() {
+        val old = StatCodec.decode("com.zzw.october|7|7|5|2|0|4").getValue("com.zzw.october")
+        assertEquals(5, old.verifiedOk)
+        assertEquals(4, old.countedOk)
+        val next = old.copy(adsSeen = 5, clicks = 9, verifiedFail = 3).withSuccess(paired = false)
+        assertEquals(80, next.successRate)
+        assertEquals(2, next.unpairedOk)
+        val stats = mapOf("pkg" to next)
+        assertEquals(stats, StatCodec.decode(StatCodec.encode(stats)))
+        val report = StatsReport.build(stats, nameOf, 1)
+        assertTrue(report.lines().first { it.startsWith("合计") }.endsWith("80%"))
+        assertTrue(report.contains("另有 2 次成功"))
+    }
+
+    @Test
+    fun `未确认按原因分组并保留历史未知数`() {
+        val old = StatCodec.decode("bili|5286|247|132|41|0|168").getValue("bili")
+        val updated = old.copy(clicks = 251, adsSeen = 169)
+            .withSuccess(paired = true)
+            .withUnconfirmed(UnconfirmedReason.MOVED)
+            .withUnconfirmed(UnconfirmedReason.SWITCHED)
+            .withUnconfirmed(UnconfirmedReason.MOVED)
+        val stats = mapOf("bili" to updated)
+        assertEquals(stats, StatCodec.decode(StatCodec.encode(stats)))
+        val report = StatsReport.build(stats, nameOf, 1)
+        assertTrue(report.contains("原因未记录 74"))
+        assertTrue(report.contains("切换应用 1"))
+        assertTrue(report.contains("跳过位置变化 2"))
+        assertEquals(133, updated.countedOk)
+    }
+
 
     private val nameOf: (String) -> String = {
         when (it) {
