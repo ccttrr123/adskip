@@ -2,12 +2,12 @@
 
 在 Android 手机上打开应用时，AdSkip 通过无障碍服务识别开屏广告的「跳过」或「关闭」按钮，代你点一下。无需 Root，可按应用单独开关。
 
-[下载正式版](https://github.com/ccttrr123/adskip/releases/latest) · [版本记录](https://github.com/ccttrr123/adskip/releases) · [反馈问题](https://github.com/ccttrr123/adskip/issues) · [开发指南](docs/development.md)
+[下载正式版](https://github.com/ccttrr123/adskip/releases/latest) · [版本记录](https://github.com/ccttrr123/adskip/releases) · [反馈问题](https://github.com/ccttrr123/adskip/issues) · [开发指南](docs/development.md) · [开发计划](docs/roadmap.md)
 
 | 版本 | 获取方式 | 内容 |
 | --- | --- | --- |
 | **v0.2.0 正式版** | [GitHub Release](https://github.com/ccttrr123/adskip/releases/tag/v0.2.0) | 下载附件 `app-release.apk`。功能见[发行说明](docs/release-notes-v0.2.0.md) |
-| **v0.3.0 开发版** | [从 main 分支构建](docs/development.md) | 四页导航、主题设置、七天趋势和点击详情。下方截图来自开发版 |
+| **v0.3.0 开发版** | [从 main 分支构建](docs/development.md) | 悬浮导航、液态玻璃、主题设置、七天趋势和按应用展开的统计 |
 
 支持 Android 8.0 及以上，包名为 `io.github.adskip`。目前通过 GitHub 分发，尚未在 F-Droid 上架。
 
@@ -25,11 +25,17 @@
 | 页面 | 可以做什么 |
 | --- | --- |
 | 首页 | 查看服务状态、今日跳过次数、预计节省时间、成功率和近七天趋势。最近三条记录可直接点开 |
-| 规则 | 逐个启用或停用应用，下次打开目标应用时生效 |
-| 统计 | 查看最近 100 次点击的校验结果和各应用累计数据，点按记录查看识别方式、点击时机及未确认原因 |
-| 我的 | 设置配色和夜间模式，查看服务恢复指引，展开高级设置中的调试日志 |
+| 规则 | 按图标、应用名和包名识别应用，用右侧开关逐个启用或停用，下次打开目标应用时生效 |
+| 统计 | 查看最近 100 次点击的校验结果，点按记录查看识别方式、点击时机及未确认原因。点按累计统计中的应用或合计行，可展开启动、点击、失败和疑似误点次数 |
+| 我的 | 设置配色、夜间模式和液态玻璃，查看服务恢复指引，展开高级设置中的调试日志 |
 
-在「我的 → 主题设置」选择 **冰川、青柠、晚霞、鸢尾**。夜间模式可独立设为跟随系统、浅色或深色。切换后自动保存。
+在「我的 → 主题设置」选择 **冰川、青柠、晚霞、鸢尾**。夜间模式可点按或横滑切换跟随系统、浅色、深色，选择后自动保存。液态玻璃开关位于右侧，可点按或左右拖动。
+
+用底栏切换页面会保留各页的阅读位置。从首页点「查看全部」会定位到最新的跳过记录。
+
+**液态玻璃**默认开启，使用 [Kyant 的 Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) 和配套底栏、开关组件。Android 13 及以上设备支持背景折射。关闭后卡片恢复普通样式，底栏改用纯色背景，配色、夜间模式和顶部虚化保持不变。两种模式共用同一条悬浮底栏。点按标签即可切页，也可以按住选中胶囊左右拖动，松手切到对应页面。
+
+以下为开发早期的配色示例。新版底栏、主题选择器和统计列表已更新。
 
 <p align="center">
   <img src="docs/images/theme-mint.png" width="30%" alt="青柠配色，浅色模式">
@@ -96,8 +102,8 @@ macOS 和 Linux 可运行 `sh ./gradlew :app:testDebugUnitTest :app:assembleDebu
 - [真机测试记录](docs/device-tests.md)保留了识别错误、修复依据和冷启动测试矩阵。
 - [开发交接](docs/next-steps.md)和[方案复核](docs/review-notes.md)记录待验证的问题及历史决策。
 
-接下来优先改进服务恢复指引和误点保护。应用内广告落地页的弱特征仍只记日志，待有人工确认的样本后再评估是否调整统计。
+接下来先验证旧系统兼容性、正式版升级和误点保护。后续安排与验收条件见[开发计划](docs/roadmap.md)。
 
 ## 许可证
 
-本项目采用 [GNU GPL v3.0](LICENSE)。自动点击可能发生误判，请根据设备上的实际表现选择要启用的应用，并留意目标应用的使用条款。
+本项目采用 [GNU GPL v3.0](LICENSE)。引入的 [Kyant 示例组件](app/src/main/java/com/kyant/backdrop/catalog)保留原作者署名和 [Apache 2.0 许可证](app/src/main/assets/licenses/AndroidLiquidGlass.txt)。自动点击可能发生误判，请根据设备上的实际表现选择要启用的应用，并留意目标应用的使用条款。

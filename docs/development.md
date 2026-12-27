@@ -1,10 +1,10 @@
 # AdSkip 开发指南
 
-[项目首页](../README.md) · [真机测试](device-tests.md) · [历史决策](next-steps.md)
+[项目首页](../README.md) · [开发计划](roadmap.md) · [真机测试](device-tests.md) · [历史决策](next-steps.md)
 
 ## 构建与测试
 
-当前开发版为 **v0.3.0**，`versionCode = 4`。使用 JDK 17、Android SDK Platform 35 和仓库自带的 Gradle 8.11.1 Wrapper。最低支持 API 26。Android Gradle Plugin 和 Kotlin 版本见[根构建脚本](../build.gradle.kts)。
+当前开发版为 **v0.3.0**，`versionCode = 4`。使用 JDK 17、Android SDK Platform 37.2、Build Tools 36.0.0 和 Gradle 9.6.0。最低支持 API 26，目标版本仍为 API 35。Android Gradle Plugin 和 Compose 编译器版本见[根构建脚本](../build.gradle.kts)。
 
 先在 Android Studio 中配置 SDK，或设置 `ANDROID_HOME`。在项目根目录运行以下命令。
 
@@ -28,7 +28,7 @@ Windows 也可用 [setup-sdk.ps1](../tools/setup-sdk.ps1) 准备工程内工具�
 | 单元测试报告 | `app/build/reports/tests/testDebugUnitTest/index.html` |
 | 测试结果 XML | `app/build/test-results/testDebugUnitTest/` |
 
-本次 v0.3.0 开发版构建重新执行了 **186 项 JVM 测试**，失败、错误和跳过均为 0。单元测试覆盖规则解析、候选选择、校验逻辑和统计等。系统授权、界面效果、真实广告样式仍需单独验证。
+本次 v0.3.0 开发版构建通过了 **190 项 JVM 测试**，失败、错误和跳过均为 0。单元测试覆盖规则解析、候选选择、校验逻辑、统计和展示数据等。系统授权、界面效果、真实广告样式仍需单独验证。
 
 Debug 构建不依赖正式版签名。不要提交本机 SDK 路径、密钥库、签名密码、APK 或设备日志。发布历史见 [v0.2.0 发行说明](release-notes-v0.2.0.md)。[F-Droid 提交材料](fdroid-submission.md)对应旧版本，仍待更新和提交。
 
@@ -43,8 +43,27 @@ Debug 构建不依赖正式版签名。不要提交本机 SDK 路径、密钥库
 | [StatsStore](../app/src/main/java/io/github/adskip/util/StatsStore.kt) 和 [SkipHistory](../app/src/main/java/io/github/adskip/engine/SkipHistory.kt) | 匹配广告与点击结果，保存累计数据、每日汇总和最近记录 |
 | [MainActivity](../app/src/main/java/io/github/adskip/MainActivity.kt) 和 [Dashboard](../app/src/main/java/io/github/adskip/Dashboard.kt) | 页面切换、主题、规则开关、统计及记录详情 |
 | [GlassViewport](../app/src/main/java/io/github/adskip/GlassViewport.kt) | 绘制玻璃背景。Android 12 及以上且硬件加速可用时虚化状态栏下的滚动内容，其他设备使用渐变遮罩 |
+| [LiquidGlassUi](../app/src/main/java/io/github/adskip/LiquidGlassUi.kt) | 在 Compose 的 Backdrop 采样层中承载现有滚动页，连接玻璃卡片、底栏、开关与应用状态 |
+| [ThemeControls](../app/src/main/java/io/github/adskip/ThemeControls.kt) | 夜间模式分段选择与液态玻璃开关 |
+| [AppLists](../app/src/main/java/io/github/adskip/AppLists.kt) 和 [StatsRows](../app/src/main/java/io/github/adskip/StatsRows.kt) | 规则列表、应用图标缓存、累计统计的排序和展开详情 |
 
 判定逻辑独立于 Android。修改识别行为时，先在 [engine 测试目录](../app/src/test/java/io/github/adskip/engine)中构造可复现的界面快照，再验证正例和误点反例。
+
+### 液态玻璃
+
+应用直接依赖 `io.github.kyant0:backdrop:2.0.2` 和 `io.github.kyant0:shapes:1.2.1`。底栏、开关和手势代码来自 [Kyant 的 2.0.2 示例](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/app/src/commonMain/kotlin/com/kyant/backdrop/catalog)，保存在 [com/kyant/backdrop/catalog](../app/src/main/java/com/kyant/backdrop/catalog)，随 APK 附带 [Apache 2.0 许可证](../app/src/main/assets/licenses/AndroidLiquidGlass.txt)。更新依赖时请同步核对该版本的示例代码和文件头中的本地修改。
+
+玻璃卡片采样固定背景，悬浮底栏采样包含卡片和滚动页的下一层。切换「我的 → 主题设置 → 液态玻璃」时复用同一个滚动视图和底栏。关闭后使用原有 XML 卡片，底栏使用纯色背景并停用页面采样、模糊和折射。状态栏仍沿用渐进虚化。
+
+卡片边框由 Compose 记录到视口大小的绘制层，再由 [PanelScrollView](../app/src/main/java/io/github/adskip/PanelScrollView.kt) 在绘制页面内容前画出。这样边框与文字同处一个滚动节点，系统的边缘拉伸和回弹会同时作用于两者。普通滚动的偏移已计入卡片坐标，绘制时只需抵消画布上的滚动偏移。
+
+两种模式共用 [LiquidBottomTabs](../app/src/main/java/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt)。点按、拖动和回弹都由同一套选中状态驱动。底栏先更新选中位置，页面内容和卡片作为一个整体淡出，在不可见时换页，再从目标标签方向滑入。
+
+底栏高度、内边距和左右留白统一定义在 [glass.xml](../app/src/main/res/values/glass.xml)。页面底部留白也使用该高度。图标和文字在 [LiquidGlassUi](../app/src/main/java/io/github/adskip/LiquidGlassUi.kt) 中统一排版。修改后在同一页面开关液态玻璃，检查外框、选中胶囊、图标与文字的位置是否一致。
+
+### 启动图标
+
+[图标资源与生成说明](branding/README.md)列出了透明前景、背景渐变和系统主题图标。常规图标和圆形图标共用自适应图标资源。
 
 ## 添加或修改规则
 
@@ -92,6 +111,11 @@ Debug 构建不依赖正式版签名。不要提交本机 SDK 路径、密钥库
 - 切换应用、遇到输入框、按钮移动、窗口无法读取时，都要检查服务是否停止或给出恰当结果。
 - 统计按检测到广告的启动次数计算成功率。短时间内的重复前台事件会去重，额外成功点击和未确认原因单列。跨午夜完成的校验归入首次检测到该广告的日期。
 - 主题或布局改动要检查浅色、深色、跟随系统、旋转或重建、长列表滚动，以及状态栏与手势区遮挡。
+- 切页改动要在玻璃开启和关闭时分别检查跨标签点按、连续改选、返回首页和重复点按当前页。确认底栏最终选中页与内容一致，重复点按不重置滚动位置。
+- 在首页让一条记录处于底栏背后，点按「规则」上沿，应进入规则页且不打开记录。拖动选中胶囊仍可切页。
+- 滚动规则和统计后切换标签，返回时检查各页保留的位置。从首页点「查看全部」应显示最新记录。
+- 长按开关两端检查玻璃放大边缘。点按标签、空白处或从滑块开始竖滑不应修改设置。点按开关和横拖应只更新一次。
+- 在页面顶部继续下拉、列表底部继续上推，按住检查卡片边框和文字是否一起拉伸。松手后两者应同时归位，悬浮底栏保持固定。
 - 反馈时只附脱敏后的必要日志。历史数据和复测条件见[真机测试记录](device-tests.md)。
 
 ## 后续方向
