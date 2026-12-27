@@ -2,7 +2,7 @@
  * Copyright 2025 Kyant
  * SPDX-License-Identifier: Apache-2.0
  * https://github.com/Kyant0/AndroidLiquidGlass/blob/2.0.2/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/utils/DampedDragAnimation.kt
- * Modified by AdSkip for Android awaitFrame and configurable selection settling and direct switch gestures.
+ * Modified by AdSkip for Android frame timing, selection settling and interruptible switch gestures.
  */
 package com.kyant.backdrop.catalog.utils
 
@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -63,6 +64,7 @@ class DampedDragAnimation(
     private val mutatorMutex = MutatorMutex()
 
     private val velocityTracker = VelocityTracker()
+    private var releaseJob: Job? = null
 
     val value: Float get() = valueAnimation.value
     val progress: Float get() = (value - valueRange.start) / (valueRange.endInclusive - valueRange.start)
@@ -92,6 +94,8 @@ class DampedDragAnimation(
     }
 
     fun press() {
+        // A previous release may still be waiting for the slider to settle.
+        releaseJob?.cancel()
         velocityTracker.resetTracking()
         animationScope.launch {
             launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
@@ -101,7 +105,8 @@ class DampedDragAnimation(
     }
 
     fun release() {
-        animationScope.launch {
+        releaseJob?.cancel()
+        releaseJob = animationScope.launch {
             awaitFrame()
             if (value != targetValue) {
                 val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f

@@ -52,16 +52,15 @@
         <item name="android:outlineAmbientShadowColor">#44476591</item>
     </style>
 
-    <style name="GlassAction" parent="Widget.Material3.Button.TextButton">
-        <item name="backgroundTint">@color/glass_button</item>
-        <item name="strokeColor">@color/glass_rim</item>
-        <item name="strokeWidth">0.8dp</item>
+    <declare-styleable name="GlassActionView">
+        <attr name="android:text" />
+        <attr name="android:textColor" />
+        <attr name="filledAction" format="boolean" />
+    </declare-styleable>
+    <style name="GlassAction">
         <item name="android:textColor">?attr/colorPrimary</item>
-        <item name="android:insetTop">7dp</item>
-        <item name="android:insetBottom">7dp</item>
-        <item name="android:minWidth">58dp</item>
-        <item name="android:paddingStart">13dp</item>
-        <item name="android:paddingEnd">13dp</item>
-        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="GlassAction.Primary">
+        <item name="filledAction">true</item>
     </style>
 </resources>

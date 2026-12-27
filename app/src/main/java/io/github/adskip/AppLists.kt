@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -34,7 +35,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.isVisible
 import com.google.android.material.color.MaterialColors
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.catalog.components.rememberButtonHighlight
 import com.kyant.backdrop.catalog.components.LiquidToggle
 import io.github.adskip.databinding.ActivityMainBinding
 import io.github.adskip.engine.AppRule
@@ -64,7 +66,7 @@ internal class AppLists(
     private val binding: ActivityMainBinding,
     private val icons: AppIcons,
     private val nameOf: (String) -> String,
-    private val glassEnabled: () -> Boolean,
+    private val glassBackdrop: () -> Backdrop?,
     private val setRule: (String, Boolean) -> Unit
 ) {
     private val accent = Color(MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorPrimary))
@@ -76,9 +78,7 @@ internal class AppLists(
 
     init {
         binding.rulesContainer.setContent {
-            val backdrop = if (glassEnabled()) rememberCanvasBackdrop {
-                drawRect(accent.copy(alpha = 0.12f))
-            } else null
+            val backdrop = glassBackdrop()
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 for (rule in rules) key(rule.pkg) {
                     val name = rule.name ?: rule.pkg
@@ -159,10 +159,15 @@ internal class AppLists(
         val total = row.pkg == null
         val shape = RoundedCornerShape(16.dp)
         val tint = if (total) accent.copy(alpha = 0.10f) else Color.Transparent
+        val highlight = rememberButtonHighlight(glassBackdrop() != null)
         Column(Modifier.fillMaxWidth().clip(shape).background(tint)
-            .clickable(role = Role.Button, onClickLabel = if (expanded) "收起详情" else "展开详情") {
+            .clickable(interactionSource = null,
+                indication = if (highlight == null) LocalIndication.current else null,
+                role = Role.Button, onClickLabel = if (expanded) "收起详情" else "展开详情") {
                 expanded = !expanded
             }
+            .then(highlight?.modifier ?: Modifier)
+            .then(highlight?.gestureModifier ?: Modifier)
             .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             .animateContentSize(tween(220)).padding(horizontal = 8.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {

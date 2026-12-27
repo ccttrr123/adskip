@@ -2,7 +2,7 @@
  * Copyright 2025 Kyant
  * SPDX-License-Identifier: Apache-2.0
  * https://github.com/Kyant0/AndroidLiquidGlass/blob/2.0.2/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt
- * Modified by AdSkip for shared glass/solid rendering, theme colors and tab transitions.
+ * Modified by AdSkip for shared glass/solid rendering, theme colors and picker gestures.
  */
 package com.kyant.backdrop.catalog.components
 
@@ -78,6 +78,8 @@ fun LiquidBottomTabs(
     barHeight: Dp,
     inset: Dp,
     modifier: Modifier = Modifier,
+    // A segmented picker can handle horizontal drags across the entire row.
+    pickerInput: (@Composable (DampedDragAnimation) -> Modifier)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     val isLightTheme = !isSystemInDarkTheme()
@@ -93,6 +95,8 @@ fun LiquidBottomTabs(
     ) {
         val density = LocalDensity.current
         val tabHeight = barHeight - inset * 2
+        // Keep the refracting rim proportional on controls smaller than the 56 dp navigation lens.
+        val lensScale = (tabHeight / 56.dp).coerceAtMost(1f)
         val tabWidth = with(density) {
             (constraints.maxWidth.toFloat() - 2 * inset.roundToPx()) / tabsCount
         }
@@ -260,6 +264,10 @@ fun LiquidBottomTabs(
             )
         }
 
+        val highlightGesture = interactiveHighlight?.gestureModifier ?: Modifier
+        val lensInput = if (pickerInput == null) {
+            highlightGesture.then(dampedDragAnimation.modifier)
+        } else Modifier
         Box(
             Modifier
                 .padding(horizontal = inset)
@@ -268,8 +276,7 @@ fun LiquidBottomTabs(
                         if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
                         else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
                 }
-                .then(interactiveHighlight?.gestureModifier ?: Modifier)
-                .then(dampedDragAnimation.modifier)
+                .then(lensInput)
                 .drawBackdrop(
                     backdrop = if (backdrop == null) tabsBackdrop
                         else rememberCombinedBackdrop(backdrop, tabsBackdrop),
@@ -278,8 +285,8 @@ fun LiquidBottomTabs(
                         if (backdrop != null) {
                             val progress = dampedDragAnimation.pressProgress
                             lens(
-                                10f.dp.toPx() * progress,
-                                14f.dp.toPx() * progress,
+                                10f.dp.toPx() * progress * lensScale,
+                                14f.dp.toPx() * progress * lensScale,
                                 chromaticAberration = true
                             )
                         }
@@ -305,6 +312,11 @@ fun LiquidBottomTabs(
                         val velocity = dampedDragAnimation.velocity / 10f
                         scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
                         scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                        // The picker has 16 dp of side padding and a 48 dp tall host.
+                        if (pickerInput != null) {
+                            scaleX = minOf(scaleX, 1f + 30.dp.toPx() / size.width)
+                            scaleY = minOf(scaleY, 46.dp.toPx() / size.height)
+                        }
                     },
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
@@ -319,5 +331,9 @@ fun LiquidBottomTabs(
                 .height(tabHeight)
                 .fillMaxWidth(1f / tabsCount)
         )
+        if (pickerInput != null) {
+            // Read the motion for highlights before the picker consumes horizontal moves.
+            Box(Modifier.matchParentSize().then(pickerInput(dampedDragAnimation)).then(highlightGesture))
+        }
     }
 }

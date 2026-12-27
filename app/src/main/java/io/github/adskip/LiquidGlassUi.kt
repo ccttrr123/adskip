@@ -1,6 +1,7 @@
 package io.github.adskip
 
 import android.animation.ValueAnimator
+import android.view.Window
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -66,13 +68,17 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import io.github.adskip.databinding.ActivityMainBinding
+import io.github.adskip.util.Palette
 import io.github.adskip.util.ThemePrefs
 
 /** 将现有滚动页放进 Backdrop 的采样层，保留 ViewBinding 及所有页面状态。 */
 internal class LiquidGlassUi(
     private val binding: ActivityMainBinding,
+    window: Window,
     accentColor: Int,
     textColor: Int,
+    onNightChange: suspend (Int, Offset) -> Unit,
+    onPaletteChange: (Palette) -> Unit,
     private val selectPage: (Int) -> Unit
 ) {
     private val accent = Color(accentColor)
@@ -85,9 +91,14 @@ internal class LiquidGlassUi(
         Tab(binding.settingsPage, R.string.nav_settings, R.drawable.tab_settings)
     )
     private val panels = binding.pageContent.descendants.filter { it.tag == "glass_panel" }.toList()
-    private var panelBounds by mutableStateOf(emptyList<IntRect>())
-    var enabled by mutableStateOf(ThemePrefs.liquidGlass(binding.root.context))
+    private val actions = binding.pageContent.descendants.filterIsInstance<GlassActionView>().toList()
+    var controlBackdrop by mutableStateOf<Backdrop?>(null)
         private set
+    private var panelBounds by mutableStateOf(emptyList<IntRect>())
+    private var enabled by mutableStateOf(ThemePrefs.liquidGlass(binding.root.context))
+    private var requested by mutableStateOf(enabled)
+    private var switchOrigin = Offset.Unspecified
+    private var switchGesture = 0
     private var selectedIndex by mutableIntStateOf(0)
     private val scrollPositions = IntArray(tabs.size)
     private var displayedIndex = -1
@@ -101,7 +112,13 @@ internal class LiquidGlassUi(
         })
         binding.pageContent.viewTreeObserver.addOnGlobalLayoutListener(::measurePanels)
         binding.liquidHost.setContent { Content() }
-        binding.themeControls.setContent { ThemeControls(enabled, accent, ink, ::changeMode) }
+        binding.palettePicker.setContent {
+            PalettePicker(binding.root.palette, enabled, accent, ink, onPaletteChange)
+        }
+        binding.themeControls.setContent {
+            ThemeControls(requested, controlBackdrop, accent, ink, ::changeMode,
+                onGlassSettled = { applySelection(window, it) }, onNightChange = onNightChange)
+        }
     }
 
     fun restorePositions(positions: IntArray?) {
@@ -137,11 +154,25 @@ internal class LiquidGlassUi(
         ViewCompat.requestApplyInsets(binding.root)
     }
 
-    private fun changeMode(value: Boolean) {
-        if (value == enabled) return
-        enabled = value
+    private fun changeMode(value: Boolean, origin: Offset) {
+        if (value == requested) return
+        switchOrigin = origin
+        switchGesture = binding.root.touchSequence
+        requested = value
         ThemePrefs.setLiquidGlass(binding.root.context, value)
+    }
+
+    // 设置立即写入。等滑块回落后才更换整页材质，连续反向点按会取消上一次切换。
+    private suspend fun applySelection(window: Window, target: Boolean) {
+        if (target == enabled || target != requested) return
+        val root = binding.root
+        val frame = if (switchGesture == root.touchSequence && binding.themeControls.isShown) {
+            captureThemeFrame(window, root, switchOrigin)
+        } else null
+        if (target != requested) return
+        enabled = target
         applyMode()
+        if (switchGesture == root.touchSequence) frame?.reveal(root, fromSwitch = true)
     }
 
     // 超长规则列表和展开后的记录仅绘制可见区域，给屏幕外的圆角预留空间。
@@ -167,6 +198,15 @@ internal class LiquidGlassUi(
     private fun Content() {
         val page = rememberLayerBackdrop()
         val wallpaper = rememberLayerBackdrop()
+        // 卡片内的控件只采样壁纸，不能读回包含控件自身的整页图层。
+        DisposableEffect(enabled, wallpaper) {
+            controlBackdrop = if (enabled) wallpaper else null
+            actions.forEach { it.backdrop = controlBackdrop }
+            onDispose {
+                actions.forEach { it.backdrop = null }
+                controlBackdrop = null
+            }
+        }
         Box(Modifier.fillMaxSize()) {
             Box(if (enabled) Modifier.fillMaxSize().layerBackdrop(page) else Modifier.fillMaxSize()) {
                 val lights = if (enabled) Modifier.fillMaxSize().layerBackdrop(wallpaper) else Modifier.fillMaxSize()

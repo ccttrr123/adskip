@@ -2,11 +2,12 @@
  * Copyright 2025 Kyant
  * SPDX-License-Identifier: Apache-2.0
  * https://github.com/Kyant0/AndroidLiquidGlass/blob/2.0.2/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidToggle.kt
- * Modified by AdSkip for theme colors, track hit testing and vertical scroll cancellation.
+ * Modified by AdSkip for a compact round thumb, theme colors and gesture handling.
  */
 package com.kyant.backdrop.catalog.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -19,10 +20,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,7 +61,14 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
+
+private val TrackWidth = 52.dp
+private val TrackHeight = 32.dp
+private val ThumbSize = 27.dp
+private val ThumbInset = (TrackHeight - ThumbSize) / 2
+private val Travel = TrackWidth - TrackHeight
 
 @Composable
 fun LiquidToggle(
@@ -66,7 +76,9 @@ fun LiquidToggle(
     onSelect: (Boolean) -> Unit,
     backdrop: Backdrop?,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pressBackdrop: Backdrop? = null,
+    onSettled: (suspend (Boolean) -> Unit)? = null
 ) {
     val isLightTheme = !isSystemInDarkTheme()
     val trackColor =
@@ -75,10 +87,11 @@ fun LiquidToggle(
 
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val dragWidth = with(density) { 20f.dp.toPx() }
+    val dragWidth = with(density) { Travel.toPx() }
     val animationScope = rememberCoroutineScope()
     val current by rememberUpdatedState(checked)
     val select by rememberUpdatedState(onSelect)
+    val settled by rememberUpdatedState(onSettled)
     val dampedDragAnimation = remember(animationScope) {
         DampedDragAnimation(
             animationScope = animationScope,
@@ -86,18 +99,29 @@ fun LiquidToggle(
             valueRange = 0f..1f,
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 1.5f
+            pressedScale = 1.48f,
+            settleStiffness = 470f
         )
     }
     LaunchedEffect(checked) {
         val value = if (checked) 1f else 0f
-        if (dampedDragAnimation.targetValue != value) dampedDragAnimation.updateValue(value)
+        if (dampedDragAnimation.targetValue != value) {
+            if (settled == null) dampedDragAnimation.updateValue(value)
+            else dampedDragAnimation.animateToValue(value)
+        }
+        if (settled != null) {
+            // Keep the current material until the thumb arrives, even after a partial drag.
+            snapshotFlow {
+                abs(dampedDragAnimation.value - value) < 0.025f && dampedDragAnimation.pressProgress < 0.20f
+            }.first { it }
+            settled?.invoke(checked)
+        }
     }
 
-    // Only this 64 x 48 dp region handles input. In particular, cancellation by
+    // Only the switch handles input, with 48 dp touch height. Cancellation by
     // the parent scroll view must never be interpreted as a tap.
     val input = Modifier
-        .size(64.dp, 48.dp)
+        .size(TrackWidth, 48.dp)
         .semantics {
             role = Role.Switch
             toggleableState = ToggleableState(checked)
@@ -151,39 +175,47 @@ fun LiquidToggle(
                         horizontal -> target >= 0.5f
                         else -> !current
                     }
-                    dampedDragAnimation.updateValue(if (next) 1f else 0f)
-                    dampedDragAnimation.release()
+                    val end = if (next) 1f else 0f
+                    if (commit && !horizontal && settled != null) {
+                        dampedDragAnimation.animateToValue(end)
+                    } else {
+                        dampedDragAnimation.updateValue(end)
+                        dampedDragAnimation.release()
+                    }
                     if (commit && next != current) select(next)
                 }
             }
         }
 
     val trackBackdrop = rememberLayerBackdrop()
+    // Keep the mode switch lens alive while the page attaches or removes its backdrop.
+    val lensBackdrop = backdrop ?: pressBackdrop?.takeIf { dampedDragAnimation.pressProgress > 0f }
 
     Box(
         modifier.then(input),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
-            (if (backdrop == null) Modifier else Modifier.layerBackdrop(trackBackdrop))
+            (if (lensBackdrop == null) Modifier else Modifier.layerBackdrop(trackBackdrop))
                 .clip(Capsule())
+                .border(0.6.dp, Color.White.copy(alpha = if (isLightTheme) 0.26f else 0.14f), Capsule())
                 .drawBehind {
                     val fraction = dampedDragAnimation.value
                     drawRect(lerp(trackColor, accentColor, fraction))
                 }
-                .size(64f.dp, 28f.dp)
+                .size(TrackWidth, TrackHeight)
         )
 
-        val thumb = if (backdrop == null) {
+        val thumb = if (lensBackdrop == null) {
             Modifier.graphicsLayer {
                 scaleX = lerp(1f, 1.08f, dampedDragAnimation.pressProgress)
                 scaleY = scaleX
-            }.background(Color.White, Capsule())
+            }.shadow(2.dp, Capsule()).background(Color.White, Capsule())
         } else {
             Modifier
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(
-                        backdrop,
+                        lensBackdrop,
                         rememberBackdrop(trackBackdrop) { drawBackdrop ->
                             val progress = dampedDragAnimation.pressProgress
                             val scaleX = lerp(2f / 3f, 0.75f, progress)
@@ -214,7 +246,7 @@ fun LiquidToggle(
                     shadow = {
                         Shadow(
                             radius = 4f.dp,
-                            color = Color.Black.copy(alpha = 0.05f)
+                            color = Color.Black.copy(alpha = 0.15f)
                         )
                     },
                     innerShadow = {
@@ -228,8 +260,8 @@ fun LiquidToggle(
                         scaleX = dampedDragAnimation.scaleX
                         scaleY = dampedDragAnimation.scaleY
                         val velocity = dampedDragAnimation.velocity / 50f
-                        scaleX = (scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))).coerceAtMost(1.7f)
-                        scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                        scaleX *= 1f + (abs(velocity) * 0.45f).fastCoerceIn(0f, 0.12f)
+                        scaleY *= 1f - (abs(velocity) * 0.18f).fastCoerceIn(0f, 0.06f)
                     },
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
@@ -241,13 +273,13 @@ fun LiquidToggle(
             Modifier
                 .graphicsLayer {
                     val fraction = dampedDragAnimation.value
-                    val padding = 2f.dp.toPx()
+                    val padding = ThumbInset.toPx()
                     translationX =
                         if (isLtr) lerp(padding, padding + dragWidth, fraction)
                         else lerp(-padding, -(padding + dragWidth), fraction)
                 }
                 .then(thumb)
-                .size(40f.dp, 24f.dp)
+                .size(ThumbSize)
         )
     }
 }

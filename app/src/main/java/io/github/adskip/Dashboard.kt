@@ -59,10 +59,9 @@ internal class Dashboard(
     }
 
     init {
-        binding.moreRecords.setOnClickListener { expandHistory() }
-        val collapse = View.OnClickListener { collapseHistory() }
-        binding.collapseRecords.setOnClickListener(collapse)
-        binding.collapseHistoryTop.setOnClickListener(collapse)
+        binding.moreRecords.onAction = ::expandHistory
+        binding.collapseRecords.onAction = ::collapseHistory
+        binding.collapseHistoryTop.onAction = ::collapseHistory
     }
 
     private fun expandHistory() {

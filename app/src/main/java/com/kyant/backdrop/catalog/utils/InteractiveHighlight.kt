@@ -2,6 +2,7 @@
  * Copyright 2025 Kyant
  * SPDX-License-Identifier: Apache-2.0
  * https://github.com/Kyant0/AndroidLiquidGlass/blob/2.0.2/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/utils/InteractiveHighlight.kt
+ * Modified by AdSkip to limit highlight brightness over small text.
  */
 package com.kyant.backdrop.catalog.utils
 
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 
 class InteractiveHighlight(
     val animationScope: CoroutineScope,
+    private val intensity: Float = 1f,
     val position: (size: Size, offset: Offset) -> Offset = { _, offset -> offset }
 ) {
 
@@ -64,7 +66,7 @@ half4 main(float2 coord) {
 
     val modifier: Modifier =
         Modifier.drawWithContent {
-            val progress = pressProgressAnimation.value
+            val progress = pressProgressAnimation.value * intensity
             if (progress > 0f) {
                 if (shader != null) {
                     drawRect(

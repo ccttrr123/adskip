@@ -13,6 +13,7 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.ColorUtils
@@ -34,6 +35,23 @@ class GlassViewport(context: Context, attrs: AttributeSet) : FrameLayout(context
     private val topTint = Paint()
     private var topBand = 0
     private var blur: StatusBarBlur? = null
+    internal var cancelReveal: (() -> Unit)? = null
+    internal var touchSequence = 0
+        private set
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // 点击、拖动或滚动下一项时立刻交还实时画面。
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchSequence++
+            cancelReveal?.invoke()
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelReveal?.invoke()
+        super.onDetachedFromWindow()
+    }
 
     fun setStatusBarInset(top: Int) {
         val newTop = if (top > 0) top + (16 * density).toInt() else 0
@@ -45,6 +63,7 @@ class GlassViewport(context: Context, attrs: AttributeSet) : FrameLayout(context
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        cancelReveal?.invoke()
         if (w == 0 || h == 0) return
         lights.clear()
         val scale = minOf(w, h).toFloat()

@@ -45,15 +45,28 @@ Debug 构建不依赖正式版签名。不要提交本机 SDK 路径、密钥库
 | [GlassViewport](../app/src/main/java/io/github/adskip/GlassViewport.kt) | 绘制玻璃背景。Android 12 及以上且硬件加速可用时虚化状态栏下的滚动内容，其他设备使用渐变遮罩 |
 | [LiquidGlassUi](../app/src/main/java/io/github/adskip/LiquidGlassUi.kt) | 在 Compose 的 Backdrop 采样层中承载现有滚动页，连接玻璃卡片、底栏、开关与应用状态 |
 | [ThemeControls](../app/src/main/java/io/github/adskip/ThemeControls.kt) | 夜间模式分段选择与液态玻璃开关 |
+| [NightReveal](../app/src/main/java/io/github/adskip/NightReveal.kt) | 夜间模式和玻璃总开关共用从触点向外展开的过渡。PixelCopy 只在内存中暂存 AdSkip 自身窗口的上一帧 |
 | [AppLists](../app/src/main/java/io/github/adskip/AppLists.kt) 和 [StatsRows](../app/src/main/java/io/github/adskip/StatsRows.kt) | 规则列表、应用图标缓存、累计统计的排序和展开详情 |
 
 判定逻辑独立于 Android。修改识别行为时，先在 [engine 测试目录](../app/src/test/java/io/github/adskip/engine)中构造可复现的界面快照，再验证正例和误点反例。
 
 ### 液态玻璃
 
-应用直接依赖 `io.github.kyant0:backdrop:2.0.2` 和 `io.github.kyant0:shapes:1.2.1`。底栏、开关和手势代码来自 [Kyant 的 2.0.2 示例](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/app/src/commonMain/kotlin/com/kyant/backdrop/catalog)，保存在 [com/kyant/backdrop/catalog](../app/src/main/java/com/kyant/backdrop/catalog)，随 APK 附带 [Apache 2.0 许可证](../app/src/main/assets/licenses/AndroidLiquidGlass.txt)。更新依赖时请同步核对该版本的示例代码和文件头中的本地修改。
+应用直接依赖 `io.github.kyant0:backdrop:2.0.2` 和 `io.github.kyant0:shapes:1.2.1`。底栏、按钮、开关和手势代码来自 [Kyant 的 2.0.2 示例](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/app/src/commonMain/kotlin/com/kyant/backdrop/catalog)，保存在 [com/kyant/backdrop/catalog](../app/src/main/java/com/kyant/backdrop/catalog)，随 APK 附带 [Apache 2.0 许可证](../app/src/main/assets/licenses/AndroidLiquidGlass.txt)。更新依赖时请同步核对该版本的示例代码和文件头中的本地修改。
 
-玻璃卡片采样固定背景，悬浮底栏采样包含卡片和滚动页的下一层。切换「我的 → 主题设置 → 液态玻璃」时复用同一个滚动视图和底栏。关闭后使用原有 XML 卡片，底栏使用纯色背景并停用页面采样、模糊和折射。状态栏仍沿用渐进虚化。
+| 使用位置 | 组件与接入方式 |
+| --- | --- |
+| 悬浮底栏、夜间模式 | [LiquidBottomTabs](../app/src/main/java/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt) 和 LiquidBottomTab。底栏是放大、高光和回弹的参照。夜间模式用 `pickerInput` 接收整行横拖，在 48 dp 高度内限制放大范围 |
+| 液态玻璃总开关、各应用的规则开关 | [LiquidToggle](../app/src/main/java/com/kyant/backdrop/catalog/components/LiquidToggle.kt)。右侧开关响应点按和横拖，竖滑取消，玻璃开启时按住放大至 1.48 倍 |
+| 首页、统计、我的 | [GlassActionView](../app/src/main/java/io/github/adskip/GlassActionView.kt) 在原 XML 位置使用 [LiquidButton](../app/src/main/java/com/kyant/backdrop/catalog/components/LiquidButton.kt) 的表面和按压效果。首页 3 处，统计 5 处，我的 6 处。原页面控制操作、可见性、禁用状态和确认弹窗 |
+| 四个主题色样 | [PalettePicker](../app/src/main/java/io/github/adskip/PalettePicker.kt) 复用 LiquidButton 的按压效果。每个色样使用自己的渐变，避免叠入当前主题的壁纸色 |
+| 累计统计的可展开行 | [AppLists](../app/src/main/java/io/github/adskip/AppLists.kt) 只加 [InteractiveHighlight](../app/src/main/java/com/kyant/backdrop/catalog/utils/InteractiveHighlight.kt) 跟手高光，保持内容高度和原展开动画 |
+
+新增操作按钮时，在 [activity_main.xml](../app/src/main/res/layout/activity_main.xml) 使用 `GlassActionView` 和 `@style/GlassAction`，通过 `onAction` 绑定操作。清零和清空日志继续用 `colorError`，保留二次确认。普通说明文字、历史记录行、图表和系统确认框保持原有样式，避免重复折射或暗示不可点击的内容能被操作。
+
+玻璃卡片、夜间模式、开关和操作按钮采样固定背景，悬浮底栏采样包含卡片和滚动内容的页面。卡片内的控件使用 [LiquidGlassUi](../app/src/main/java/io/github/adskip/LiquidGlassUi.kt) 提供的 `controlBackdrop`，不能采样包含自身的页面。切换「我的 → 主题设置 → 液态玻璃」时复用同一个滚动视图和底栏。关闭后使用原有 XML 卡片，底栏使用纯色背景，控件停用玻璃折射。状态栏仍沿用渐进虚化。
+
+总开关立即保存选择，等滑块接近落点、镜片开始回落后再切换页面材质。新页面提交首帧后，柔光从开关向外展开，时长 480 毫秒。再次触摸会结束上次过渡。系统关闭动画、窗口超过 500 万像素或无法取帧时直接切换。单条规则开关只做局部动画。
 
 卡片边框由 Compose 记录到视口大小的绘制层，再由 [PanelScrollView](../app/src/main/java/io/github/adskip/PanelScrollView.kt) 在绘制页面内容前画出。这样边框与文字同处一个滚动节点，系统的边缘拉伸和回弹会同时作用于两者。普通滚动的偏移已计入卡片坐标，绘制时只需抵消画布上的滚动偏移。
 
@@ -114,7 +127,9 @@ Debug 构建不依赖正式版签名。不要提交本机 SDK 路径、密钥库
 - 切页改动要在玻璃开启和关闭时分别检查跨标签点按、连续改选、返回首页和重复点按当前页。确认底栏最终选中页与内容一致，重复点按不重置滚动位置。
 - 在首页让一条记录处于底栏背后，点按「规则」上沿，应进入规则页且不打开记录。拖动选中胶囊仍可切页。
 - 滚动规则和统计后切换标签，返回时检查各页保留的位置。从首页点「查看全部」应显示最新记录。
-- 长按开关两端检查玻璃放大边缘。点按标签、空白处或从滑块开始竖滑不应修改设置。点按开关和横拖应只更新一次。
+- 夜间模式与底栏共用 [LiquidBottomTabs](../app/src/main/java/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt)。玻璃开启时，长按选中项应放大，横拖时高光跟随，竖滑滚动页面时不应切换主题。关闭玻璃后检查纯色滑块。
+- 点按、横滑切换浅色与深色，确认滑块归位后新配色从选中位置展开，页面没有闪白。切换到相同明暗的「跟随系统」时只移动选中块。
+- 主题设置和规则列表共用 52 × 32 dp 轨道、直径 27 dp 的滑块和 48 dp 高的触摸区。长按两端检查玻璃放大边缘。点按标签、空白处或从滑块开始竖滑不应修改设置。点按开关和横拖应只更新一次。
 - 在页面顶部继续下拉、列表底部继续上推，按住检查卡片边框和文字是否一起拉伸。松手后两者应同时归位，悬浮底栏保持固定。
 - 反馈时只附脱敏后的必要日志。历史数据和复测条件见[真机测试记录](device-tests.md)。
 

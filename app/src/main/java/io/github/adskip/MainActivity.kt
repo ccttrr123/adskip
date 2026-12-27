@@ -2,11 +2,8 @@ package io.github.adskip
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
-import android.graphics.drawable.GradientDrawable
-import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.isVisible
-import io.github.adskip.util.Palette
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -20,13 +17,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.ViewModelProvider
 import android.graphics.Color
 import android.content.res.Configuration
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
-import android.view.Gravity
-import android.widget.TextView
 import androidx.core.content.ContextCompat
 import io.github.adskip.databinding.ActivityMainBinding
 import io.github.adskip.engine.RuleSet
@@ -116,7 +112,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 一键复制日志：真机排查全靠它（手机 logcat 缓冲区一两分钟就被系统日志冲光）
-        binding.copyLogButton.setOnClickListener {
+        binding.copyLogButton.onAction = {
             val log = DebugLog.snapshot().takeLast(MAX_LOG_LINES).joinToString("\n")
             if (log.isBlank()) {
                 toast(getString(R.string.nothing_to_copy))
@@ -130,10 +126,10 @@ class MainActivity : AppCompatActivity() {
         StatsStore.load(this)
         ruleSet = RuleRepository(this).load()
 
-        binding.openSettingsButton.setOnClickListener { openAccessibilitySettings() }
-        binding.statusSettingsButton.setOnClickListener { openAccessibilitySettings() }
-        binding.copyAdbButton.setOnClickListener { copyAdbCommand() }
-        binding.clearLogButton.setOnClickListener {
+        binding.openSettingsButton.onAction = { openAccessibilitySettings() }
+        binding.statusSettingsButton.onAction = { openAccessibilitySettings() }
+        binding.copyAdbButton.onAction = { copyAdbCommand() }
+        binding.clearLogButton.onAction = {
             confirm(
                 R.string.clear_log_confirm_title,
                 R.string.clear_log_confirm_message
@@ -142,8 +138,8 @@ class MainActivity : AppCompatActivity() {
                 renderLog()
             }
         }
-        binding.copyStatsButton.setOnClickListener { copyStats() }
-        binding.resetStatsButton.setOnClickListener {
+        binding.copyStatsButton.onAction = { copyStats() }
+        binding.resetStatsButton.onAction = {
             confirm(
                 R.string.reset_stats_confirm_title,
                 R.string.reset_stats_confirm_message
@@ -156,20 +152,28 @@ class MainActivity : AppCompatActivity() {
         }
         val icons = AppIcons(this)
         dashboard = Dashboard(binding, ::displayName, icons, savedInstanceState?.getInt("historyCount"))
-        renderPalettePicker()
+        val nightReveal = ViewModelProvider(this)[NightReveal::class.java]
         glass = LiquidGlassUi(
             binding,
+            window,
             themeColor(com.google.android.material.R.attr.colorPrimary, getColor(R.color.glass_action)),
-            themeColor(com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
+            themeColor(com.google.android.material.R.attr.colorOnSurface, Color.GRAY),
+            onNightChange = { mode, center -> nightReveal.change(window, binding.root, mode, center) },
+            onPaletteChange = { palette ->
+                if (palette != binding.root.palette) {
+                    ThemePrefs.setPalette(this, palette)
+                    recreate()
+                }
+            }
         ) { index -> selectPage(Page.entries[index]) }
         glass.restorePositions(savedInstanceState?.getIntArray("pageOffsets"))
-        lists = AppLists(binding, icons, ::displayName, { glass.enabled }) { pkg, checked ->
+        lists = AppLists(binding, icons, ::displayName, { glass.controlBackdrop }) { pkg, checked ->
             RulePrefs.setEnabled(this, pkg, checked)
             reloadRules()
         }
         onBackPressedDispatcher.addCallback(this, backToHome)
-        binding.allRecords.setOnClickListener { selectPage(Page.STATS, fromTop = true) }
-        binding.toggleLogs.setOnClickListener {
+        binding.allRecords.onAction = { selectPage(Page.STATS, fromTop = true) }
+        binding.toggleLogs.onAction = {
             logsExpanded = !logsExpanded
             renderLogPanel()
             if (logsExpanded) binding.mainScroll.post {
@@ -184,11 +188,11 @@ class MainActivity : AppCompatActivity() {
 
         // Android 17 / ColorOS 17：清理后台会杀掉无障碍服务进程，系统随后把无障碍总开关关掉。
         // 这是系统行为，应用只能把"怎么恢复、怎么预防"清楚地放在界面上（真机证据见 docs/usage-oppo-coloros.md）。
-        binding.toggleHelpButton.setOnClickListener {
+        binding.toggleHelpButton.onAction = {
             helpExpanded = !helpExpanded
             renderHelp()
         }
-        binding.copyHelpButton.setOnClickListener {
+        binding.copyHelpButton.onAction = {
             clipboard("adskip-help", getString(R.string.help_body))
             toast(getString(R.string.help_copied))
         }
@@ -200,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         helpExpanded = savedInstanceState?.getBoolean("helpExpanded") ?: false
         renderRules()
         renderHelp()
+        nightReveal.reveal(binding.root)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -252,39 +257,6 @@ class MainActivity : AppCompatActivity() {
                 repeatCount = 2
                 start()
             }
-        }
-    }
-
-    private fun renderPalettePicker() {
-        val selected = binding.root.palette
-        val primary = themeColor(com.google.android.material.R.attr.colorPrimary, getColor(R.color.glass_action))
-        val normal = themeColor(com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
-        for (palette in Palette.entries) {
-            val active = selected == palette
-            val swatch = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(palette.start, palette.end)).apply {
-                setSize(dp(48f), dp(48f))
-                cornerRadius = dp(17f).toFloat()
-                setStroke(dp(if (active) 2.5f else 1f), if (active) primary else getColor(R.color.glass_rim))
-            }
-            val button = TextView(this).apply {
-                gravity = Gravity.CENTER
-                text = palette.title
-                textSize = 13f
-                setTextColor(if (active) primary else normal)
-                setCompoundDrawablesWithIntrinsicBounds(null, swatch, null, null)
-                compoundDrawablePadding = dp(7f)
-                isSelected = active
-                isFocusable = true
-                setOnClickListener {
-                    if (palette != selected) {
-                        ThemePrefs.setPalette(this@MainActivity, palette)
-                        recreate()
-                    }
-                }
-            }
-            binding.palettePicker.addView(button, LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
     }
 
@@ -409,7 +381,7 @@ class MainActivity : AppCompatActivity() {
      * 真机证据见 docs/usage-oppo-coloros.md。
      */
     private fun renderHelp() {
-        binding.toggleHelpButton.setText(if (helpExpanded) R.string.collapse else R.string.expand)
+        binding.toggleHelpButton.text = getString(if (helpExpanded) R.string.collapse else R.string.expand)
         binding.helpHint.visibility = if (helpExpanded) View.GONE else View.VISIBLE
         binding.helpBody.visibility = if (helpExpanded) View.VISIBLE else View.GONE
     }
@@ -423,8 +395,8 @@ class MainActivity : AppCompatActivity() {
     private fun renderLog() {
         val followLatest = !binding.logScroll.canScrollVertically(1)
         val lines = DebugLog.snapshot()
-        binding.copyLogButton.isEnabled = lines.isNotEmpty()
-        binding.clearLogButton.isEnabled = lines.isNotEmpty()
+        binding.copyLogButton.available = lines.isNotEmpty()
+        binding.clearLogButton.available = lines.isNotEmpty()
         if (lines.isEmpty()) {
             binding.logText.text = "(暂无日志。开启服务后打开一个有开屏广告的应用，这里会显示判定过程)"
         } else {
