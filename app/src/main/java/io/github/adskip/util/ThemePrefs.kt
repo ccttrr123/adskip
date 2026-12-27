@@ -12,7 +12,7 @@ enum class Palette(val title: String, val style: Int, val start: Int, val end: I
 }
 
 /**
- * 夜间模式偏好的持久化与应用。
+ * 独立保存配色、夜间模式和液态玻璃偏好。
  *
  * 三种标准选项：跟随系统 / 浅色 / 深色。
  * 应用方式用 AppCompatDelegate.setDefaultNightMode —— 它会自己重建界面，
@@ -23,6 +23,15 @@ object ThemePrefs {
     private const val PREF = "adskip_theme"
     private const val KEY = "mode"
     private const val PALETTE = "palette"
+    private const val LIQUID_GLASS = "liquid_glass"
+
+    fun liquidGlass(context: Context): Boolean =
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(LIQUID_GLASS, true)
+
+    fun setLiquidGlass(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putBoolean(LIQUID_GLASS, enabled).apply()
+    }
 
     fun palette(context: Context): Palette {
         val name = context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(PALETTE, null)

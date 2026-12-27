@@ -16,8 +16,10 @@ import android.util.AttributeSet
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.ColorUtils
-import io.github.adskip.util.ThemePrefs
 import io.github.adskip.util.Palette
+import io.github.adskip.util.ThemePrefs
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** 固定的玻璃背景和顶部渐进虚化，底部手势条由系统悬浮绘制。 */
 class GlassViewport(context: Context, attrs: AttributeSet) : FrameLayout(context, attrs) {
@@ -73,16 +75,18 @@ class GlassViewport(context: Context, attrs: AttributeSet) : FrameLayout(context
         blur = null
         if (width <= 0 || height <= 0 || topBand == 0) return
         if (Build.VERSION.SDK_INT >= 31 && isHardwareAccelerated) {
-            blur = StatusBarBlur(width, height, topBand, 9f * density)
+            blur = StatusBarBlur(width, height, topBand, density)
         }
-        val tint = (baseColor and 0x00FFFFFF) or ((if (blur == null) 240 else 145) shl 24)
-        val clear = tint and 0x00FFFFFF
-        topTint.shader = LinearGradient(0f, 0f, 0f, topBand.toFloat(), tint, clear, Shader.TileMode.CLAMP)
+        val tint = ColorUtils.setAlphaComponent(baseColor, if (blur == null) 220 else 130)
+        topTint.shader = smoothFade(tint, 0f, topBand.toFloat())
+    }
+
+    internal fun drawBackgroundLights(canvas: Canvas) {
+        canvas.drawColor(baseColor)
+        lights.forEach { canvas.drawPaint(it) }
     }
 
     private fun drawPage(canvas: Canvas) {
-        canvas.drawColor(baseColor)
-        lights.forEach { canvas.drawPaint(it) }
         super.dispatchDraw(canvas)
     }
 
@@ -97,19 +101,40 @@ class GlassViewport(context: Context, attrs: AttributeSet) : FrameLayout(context
     }
 }
 
+/** 两端斜率平缓，避免虚化或底色在同一条扫描线上突然停止变化。仅在尺寸变化时创建。 */
+private fun smoothFade(color: Int, startY: Float, endY: Float): LinearGradient {
+    val steps = 16
+    val colors = IntArray(steps + 1) { index ->
+        val t = index.toFloat() / steps
+        val opacity = 1f - t * t * (3f - 2f * t)
+        ColorUtils.setAlphaComponent(color, (Color.alpha(color) * opacity).roundToInt())
+    }
+    return LinearGradient(0f, startY, 0f, endY, colors, null, Shader.TileMode.CLAMP)
+}
+
 /** 复用同一份绘制指令，只对顶部状态栏区域做 GPU 模糊。 */
 @RequiresApi(31)
-private class StatusBarBlur(width: Int, height: Int, top: Int, radius: Float) {
+private class StatusBarBlur(width: Int, height: Int, top: Int, density: Float) {
     private val page = RenderNode("AdSkip page").also { it.setPosition(0, 0, width, height) }
     private val strip = RenderNode("AdSkip status bar").also { node ->
+        val radius = 4f * density
+        val softRadius = 1.25f * density
         val blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-        val mask = LinearGradient(0f, 0f, 0f, top.toFloat(),
-            intArrayOf(Color.WHITE, Color.WHITE, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP)
-        node.setPosition(0, 0, width, top)
-        node.setRenderEffect(RenderEffect.createBlendModeEffect(
-            blur, RenderEffect.createShaderEffect(mask), BlendMode.DST_IN
-        ))
+        val soft = RenderEffect.createBlurEffect(softRadius, softRadius, Shader.TileMode.CLAMP)
+
+        // 两档模糊从同一份原图采样。先过渡到轻微模糊，再逐渐露出清晰文字。
+        val gradual = RenderEffect.createBlendModeEffect(
+            soft, fade(blur, top * 0.28f, top * 0.84f), BlendMode.SRC_OVER
+        )
+        // 先对可见区域下方的真实内容一起采样，再淡出。避免模糊核重复使用裁切处的最后一行。
+        val sampleHeight = minOf(height, top + ceil(3f * radius).toInt())
+        node.setPosition(0, 0, width, sampleHeight)
+        node.setRenderEffect(fade(gradual, top * 0.36f, top.toFloat()))
+    }
+
+    private fun fade(effect: RenderEffect, startY: Float, endY: Float): RenderEffect {
+        val mask = RenderEffect.createShaderEffect(smoothFade(Color.WHITE, startY, endY))
+        return RenderEffect.createBlendModeEffect(effect, mask, BlendMode.DST_IN)
     }
 
     fun draw(canvas: Canvas, drawPage: (Canvas) -> Unit) {

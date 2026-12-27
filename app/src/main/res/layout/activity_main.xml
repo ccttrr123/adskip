@@ -12,8 +12,9 @@
     android:layout_height="match_parent"
     tools:ignore="HardcodedText">
 
-    <androidx.core.widget.NestedScrollView
+    <io.github.adskip.PanelScrollView
         android:id="@+id/mainScroll"
+        android:saveEnabled="false"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:fillViewport="true">
@@ -242,14 +243,16 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:paddingVertical="16dp">
 
                     <TextView
+                        android:layout_marginHorizontal="16dp"
                         android:id="@+id/rulesTitle"
                         style="@style/SectionTitle"
                         android:text="应用规则" />
 
                     <TextView
+                        android:layout_marginHorizontal="16dp"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
@@ -257,11 +260,11 @@
                         android:text="@string/rules_hint"
                         android:textSize="12sp" />
 
-                    <LinearLayout
+                    <androidx.compose.ui.platform.ComposeView
                         android:id="@+id/rulesContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical" />
+                        android:layout_marginTop="8dp" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -279,9 +282,26 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <TextView
-                        style="@style/SectionTitle"
-                        android:text="跳过记录" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            style="@style/SectionTitle"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:text="跳过记录" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/collapseHistoryTop"
+                            style="@style/GlassAction"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/collapse"
+                            android:visibility="invisible" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/historyHint"
@@ -297,12 +317,31 @@
                         android:layout_height="wrap_content"
                         android:orientation="vertical" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/moreRecords"
-                        style="@style/GlassAction"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="查看更多" />
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/moreRecords"
+                            style="@style/GlassAction"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="3dp"
+                            android:text="@string/more_records"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/collapseRecords"
+                            style="@style/GlassAction"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="3dp"
+                            android:text="@string/collapse"
+                            android:visibility="gone" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- ============ 统计 ============ -->
@@ -350,20 +389,11 @@
                                 android:textColor="?attr/colorError" />
                         </LinearLayout>
 
-                        <!-- 列宽由实际文字决定。窄屏和大字号下，整表可以横向滚动。 -->
-                        <HorizontalScrollView
-                            android:id="@+id/statsScroll"
+                        <androidx.compose.ui.platform.ComposeView
+                            android:id="@+id/appStats"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:fillViewport="true">
-
-                            <TableLayout
-                                android:id="@+id/statsTable"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:stretchColumns="*" />
-                        </HorizontalScrollView>
+                            android:layout_marginTop="8dp" />
 
                         <TextView
                             android:id="@+id/statsDiagnostics"
@@ -405,9 +435,10 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="16dp">
+                        android:paddingVertical="16dp">
 
                         <TextView
+                            android:layout_marginHorizontal="16dp"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="主题设置"
@@ -416,6 +447,7 @@
                             android:textStyle="bold" />
 
                         <LinearLayout
+                            android:layout_marginHorizontal="16dp"
                             android:id="@+id/palettePicker"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -423,6 +455,7 @@
                             android:orientation="horizontal" />
 
                         <TextView
+                            android:layout_marginHorizontal="16dp"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="14dp"
@@ -430,49 +463,11 @@
                             android:textSize="14sp"
                             android:textStyle="bold" />
 
-                        <!--
-                            刻意**不用** MaterialButtonToggleGroup：它会把三个按钮连成
-                            "一整条带外框的分段控件"，与其它卡片里各自独立的圆角描边按钮不一致。
-                            这里用三个独立按钮 + 代码里控制互斥，外观就和「复制统计」一样。
-                        -->
-                        <LinearLayout
+                        <androidx.compose.ui.platform.ComposeView
+                            android:id="@+id/themeControls"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="horizontal">
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/themeFollow"
-                                style="@style/GlassAction"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1.35"
-                                android:minWidth="0dp"
-                                android:paddingHorizontal="6dp"
-                                android:text="@string/theme_follow" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/themeLight"
-                                style="@style/GlassAction"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:minWidth="0dp"
-                                android:paddingHorizontal="6dp"
-                                android:layout_marginStart="8dp"
-                                android:text="@string/theme_light" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/themeDark"
-                                style="@style/GlassAction"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:minWidth="0dp"
-                                android:paddingHorizontal="6dp"
-                                android:layout_marginStart="8dp"
-                                android:text="@string/theme_dark" />
-                        </LinearLayout>
+                            android:layout_marginTop="8dp" />
                     </LinearLayout>
                 </FrameLayout>
 
@@ -652,44 +647,11 @@
 
         </LinearLayout>
 
-    </androidx.core.widget.NestedScrollView>
+    </io.github.adskip.PanelScrollView>
 
-    <LinearLayout
-        android:id="@+id/navigation"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/liquidHost"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginHorizontal="22dp"
-        android:background="@drawable/nav_glass"
-        android:clickable="true"
-        android:importantForAccessibility="no"
-        android:elevation="6dp"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:padding="5dp">
+        android:layout_height="match_parent" />
 
-        <TextView
-            android:id="@+id/navHome"
-            style="@style/GlassTab"
-            android:drawableTop="@drawable/tab_home"
-            android:text="首页" />
-
-        <TextView
-            android:id="@+id/navRules"
-            style="@style/GlassTab"
-            android:drawableTop="@drawable/tab_rules"
-            android:text="规则" />
-
-        <TextView
-            android:id="@+id/navStats"
-            style="@style/GlassTab"
-            android:drawableTop="@drawable/tab_stats"
-            android:text="统计" />
-
-        <TextView
-            android:id="@+id/navSettings"
-            style="@style/GlassTab"
-            android:drawableTop="@drawable/tab_settings"
-            android:text="我的" />
-    </LinearLayout>
 </io.github.adskip.GlassViewport>

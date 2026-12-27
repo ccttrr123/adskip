@@ -5,7 +5,6 @@ import android.animation.ValueAnimator
 import android.graphics.drawable.GradientDrawable
 import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import io.github.adskip.util.Palette
 import android.content.ClipData
@@ -21,21 +20,15 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.content.res.Configuration
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
-import android.util.TypedValue
 import android.view.Gravity
-import android.widget.TableLayout
-import android.widget.TableRow
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import io.github.adskip.databinding.ActivityMainBinding
-import io.github.adskip.databinding.ItemRuleBinding
-import io.github.adskip.engine.AppStat
 import io.github.adskip.engine.RuleSet
 import io.github.adskip.engine.StatsReport
 import io.github.adskip.rules.RuleRepository
@@ -56,20 +49,13 @@ class MainActivity : AppCompatActivity() {
     private enum class Page { HOME, RULES, STATS, SETTINGS }
 
     private lateinit var dashboard: Dashboard
+    private lateinit var lists: AppLists
+    private lateinit var glass: LiquidGlassUi
     private var currentPage = Page.HOME
     private var logsExpanded = false
     private var pulse: ObjectAnimator? = null
     private val backToHome = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = selectPage(Page.HOME)
-    }
-
-    private val tabs by lazy {
-        mapOf(
-            Page.HOME to (binding.navHome to binding.homePage),
-            Page.RULES to (binding.navRules to binding.rulesPage),
-            Page.STATS to (binding.navStats to binding.statsPage),
-            Page.SETTINGS to (binding.navSettings to binding.settingsPage)
-        )
     }
 
     /** Android 17 / ColorOS 17 的恢复指引默认折叠，避免首屏过长 */
@@ -111,17 +97,12 @@ class MainActivity : AppCompatActivity() {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             view.setPadding(bars.left, 0, bars.right, 0)
-            val navigation = binding.navigation
-            val layout = navigation.layoutParams as android.widget.FrameLayout.LayoutParams
-            layout.bottomMargin = bars.bottom + dp(8f)
-            navigation.layoutParams = layout
+            glass.bottomMargin = bars.bottom + dp(8f)
+            val tabHeight = resources.getDimensionPixelSize(R.dimen.nav_height)
             binding.pageContent.setPadding(dp(12f), bars.top + dp(14f), dp(12f),
-                layout.bottomMargin + navigation.height + dp(16f))
+                glass.bottomMargin + tabHeight + dp(16f))
             binding.root.setStatusBarInset(bars.top)
             insets
-        }
-        binding.navigation.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (bottom - top != oldBottom - oldTop) ViewCompat.requestApplyInsets(binding.root)
         }
 
         // 状态栏/导航栏的图标颜色必须跟随主题。
@@ -132,32 +113,6 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.getInsetsController(window, binding.root).apply {
             isAppearanceLightStatusBars = !night
             isAppearanceLightNavigationBars = !night
-        }
-
-        // 夜间模式：先把持久化的偏好应用上去，再根据当前值点亮对应按钮。
-        // setDefaultNightMode 会自己重建界面，所以切换后无需手动重启
-        val themeMode = ThemePrefs.mode(this)
-        val initialThemeId = when (themeMode) {
-            ThemePrefs.LIGHT -> R.id.themeLight
-            ThemePrefs.DARK -> R.id.themeDark
-            else -> R.id.themeFollow
-        }
-        // 三个独立按钮，互斥由这里控制（不用 MaterialButtonToggleGroup，
-        // 因为它会连成一条带外框的分段控件，和别的卡片按钮长得不一样）
-        styleThemeButtons(initialThemeId)
-        listOf(binding.themeFollow, binding.themeLight, binding.themeDark).forEach { button ->
-            button.setOnClickListener { view ->
-                val id = view.id
-                styleThemeButtons(id)
-                ThemePrefs.setMode(
-                    this,
-                    when (id) {
-                        R.id.themeLight -> ThemePrefs.LIGHT
-                        R.id.themeDark -> ThemePrefs.DARK
-                        else -> ThemePrefs.FOLLOW_SYSTEM
-                    }
-                )
-            }
         }
 
         // 一键复制日志：真机排查全靠它（手机 logcat 缓冲区一两分钟就被系统日志冲光）
@@ -199,16 +154,28 @@ class MainActivity : AppCompatActivity() {
                 toast(getString(R.string.stats_reset))
             }
         }
-        dashboard = Dashboard(binding, ::displayName)
+        val icons = AppIcons(this)
+        dashboard = Dashboard(binding, ::displayName, icons, savedInstanceState?.getInt("historyCount"))
         renderPalettePicker()
+        glass = LiquidGlassUi(
+            binding,
+            themeColor(com.google.android.material.R.attr.colorPrimary, getColor(R.color.glass_action)),
+            themeColor(com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
+        ) { index -> selectPage(Page.entries[index]) }
+        glass.restorePositions(savedInstanceState?.getIntArray("pageOffsets"))
+        lists = AppLists(binding, icons, ::displayName, { glass.enabled }) { pkg, checked ->
+            RulePrefs.setEnabled(this, pkg, checked)
+            reloadRules()
+        }
         onBackPressedDispatcher.addCallback(this, backToHome)
-        tabs.forEach { (page, pair) -> pair.first.setOnClickListener { selectPage(page) } }
-        binding.allRecords.setOnClickListener { selectPage(Page.STATS) }
+        binding.allRecords.setOnClickListener { selectPage(Page.STATS, fromTop = true) }
         binding.toggleLogs.setOnClickListener {
             logsExpanded = !logsExpanded
             renderLogPanel()
             if (logsExpanded) binding.mainScroll.post {
-                binding.mainScroll.smoothScrollTo(0, binding.pageContent.height)
+                if (currentPage == Page.SETTINGS && logsExpanded) {
+                    binding.mainScroll.smoothScrollTo(0, binding.pageContent.height)
+                }
             }
         }
         binding.statusDetail.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
@@ -229,7 +196,7 @@ class MainActivity : AppCompatActivity() {
         logsExpanded = savedInstanceState?.getBoolean("logsExpanded") ?: false
         renderLogPanel()
         val savedPage = savedInstanceState?.getString("page")
-        selectPage(Page.entries.find { it.name == savedPage } ?: Page.HOME)
+        selectPage(Page.entries.find { it.name == savedPage } ?: Page.HOME, initial = true)
         helpExpanded = savedInstanceState?.getBoolean("helpExpanded") ?: false
         renderRules()
         renderHelp()
@@ -237,6 +204,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("page", currentPage.name)
+        outState.putIntArray("pageOffsets", glass.savePositions())
+        outState.putInt("historyCount", dashboard.visibleCount)
         outState.putBoolean("logsExpanded", logsExpanded)
         outState.putBoolean("helpExpanded", helpExpanded)
         super.onSaveInstanceState(outState)
@@ -262,25 +231,11 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    private fun selectPage(page: Page) {
+    private fun selectPage(page: Page, initial: Boolean = false, fromTop: Boolean = false) {
+        if (!initial && page == currentPage) return
         currentPage = page
         backToHome.isEnabled = page != Page.HOME
-        val primary = themeColor(com.google.android.material.R.attr.colorPrimary, getColor(R.color.glass_action))
-        val inactive = themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
-        for ((key, pair) in tabs) {
-            val (tab, content) = pair
-            val selected = key == page
-            content.isVisible = selected
-            tab.isSelected = selected
-            val color = if (selected) primary else inactive
-            tab.setTextColor(color)
-            tab.compoundDrawableTintList = ColorStateList.valueOf(color)
-            tab.background = if (selected) GradientDrawable().apply {
-                cornerRadius = dp(32f).toFloat()
-                setColor(ColorUtils.setAlphaComponent(primary, 35))
-            } else null
-        }
-        binding.mainScroll.scrollTo(0, 0)
+        glass.navigateTo(page.ordinal, initial, fromTop)
         if (page == Page.SETTINGS && logsExpanded) renderLog()
         updatePulse()
     }
@@ -398,35 +353,6 @@ class MainActivity : AppCompatActivity() {
         binding.openSettingsButton.visibility = if (working) View.GONE else View.VISIBLE
     }
 
-    /**
-     * 让夜间模式按钮的**选中态**和「打开无障碍设置」一致（实心主色），
-     * **未选中态**和「复制统计」一致（描边）。
-     *
-     * MaterialButtonToggleGroup 默认不会自动在两种外观间切换，所以要自己按
-     * 选中 id 刷一遍；颜色从主题解析，因此深色模式下也会自动跟着变。
-     */
-    private fun styleThemeButtons(checkedId: Int) {
-        val primary = themeColor(com.google.android.material.R.attr.colorPrimary, 0xFF6750A4.toInt())
-        val onPrimary = themeColor(com.google.android.material.R.attr.colorOnPrimary, 0xFFFFFFFF.toInt())
-        val glass = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.glass_button))
-        listOf(
-            binding.themeFollow to R.id.themeFollow,
-            binding.themeLight to R.id.themeLight,
-            binding.themeDark to R.id.themeDark
-        ).forEach { (button, id) ->
-            button.isSelected = id == checkedId
-            if (button.isSelected) {
-                button.backgroundTintList = ColorStateList.valueOf(primary)
-                button.setTextColor(onPrimary)
-                button.strokeWidth = 0
-            } else {
-                button.backgroundTintList = glass
-                button.setTextColor(primary)
-                button.strokeWidth = dp(0.8f)
-            }
-        }
-    }
-
     /** 从当前主题解析颜色；解析不到就用兜底色 */
     private fun themeColor(attr: Int, fallback: Int): Int {
         val value = android.util.TypedValue()
@@ -454,146 +380,16 @@ class MainActivity : AppCompatActivity() {
         heartbeatHandler.removeCallbacks(heartbeatTicker)
     }
 
-    /** 界面由 TableLayout 统一对齐各列，复制时仍使用 StatsReport。 */
-    private fun renderStats() {
-        val stats = StatsStore.snapshot()
-        val rows = stats.entries
-            .filter { it.value.launches > 0 || it.value.clicks > 0 }
-            // 有广告的排前面 → 再有广告数、成功数、点击数
-            .sortedWith(
-                compareByDescending<Map.Entry<String, AppStat>> { it.value.adsSeen > 0 }
-                    .thenByDescending { it.value.adsSeen }
-                    .thenByDescending { it.value.countedOk }
-                    .thenByDescending { it.value.clicks }
-                    .thenBy { displayName(it.key) }
-            )
-
-        val empty = rows.isEmpty()
-        binding.statsEmptyText.visibility = if (empty) View.VISIBLE else View.GONE
-        // 空态时「复制统计 / 清零」没有意义：隐藏按钮，只留引导文案（P1-2）
-        binding.copyStatsButton.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.resetStatsButton.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.statsScroll.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.statsTable.removeAllViews()
-        val diagnostics = StatsReport.diagnostics(stats.values)
-        binding.statsDiagnostics.text = diagnostics
-        binding.statsDiagnostics.visibility = if (diagnostics.isEmpty()) View.GONE else View.VISIBLE
-        if (empty) return
-
-        val table = binding.statsTable
-        addStatsRow(
-            table,
-            cells = listOf("应用", "启动", "有广告", "点击", "成功", "失败", "误点", "成功率"),
-            header = true
-        )
-        addStatsDivider(table)
-
-        rows.forEach { (pkg, stat) ->
-            addStatsRow(
-                table,
-                cells = listOf(
-                    displayName(pkg),
-                    stat.launches.toString(),
-                    stat.adsSeen.toString(),
-                    stat.clicks.toString(),
-                    stat.countedOk.toString(),
-                    stat.verifiedFail.toString(),
-                    stat.suspectedMisclick.toString(),
-                    stat.successRate?.let { "$it%" } ?: "-"
-                )
-            )
-        }
-
-        // 合计口径与 StatsReport 保持一致：有广告数把**所有**应用加起来，
-        // 而不只是表里这几行 —— 否则两处的合计会对不上，说不清哪个是真的
-        val totalAds = stats.values.sumOf { it.adsSeen }
-        val totalOk = stats.values.sumOf { it.countedOk }
-        val overall = StatsReport.overall(stats.values)
-        addStatsDivider(table)
-        addStatsRow(
-            table,
-            cells = listOf(
-                "合计",
-                stats.values.sumOf { it.launches }.toString(),
-                totalAds.toString(),
-                stats.values.sumOf { it.clicks }.toString(),
-                totalOk.toString(),
-                stats.values.sumOf { it.verifiedFail }.toString(),
-                stats.values.sumOf { it.suspectedMisclick }.toString(),
-                overall
-            ),
-            header = true
-        )
-    }
-
-    private fun addStatsRow(
-        table: TableLayout,
-        cells: List<String>,
-        header: Boolean = false
-    ) {
-        val row = TableRow(this).apply {
-            setPadding(0, dp(if (header) 6f else 4f), 0, dp(if (header) 6f else 4f))
-        }
-
-        cells.forEachIndexed { index, text ->
-            row.addView(TextView(this).apply {
-                this.text = text
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (header) STATS_HEADER_SP else STATS_TEXT_SP)
-                maxLines = 1
-                setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface, currentTextColor))
-                gravity = if (index == 0) Gravity.START else Gravity.END
-                setPadding(dp(STATS_CELL_PAD_DP), 0, dp(STATS_CELL_PAD_DP), 0)
-                setLineSpacing(0f, STATS_LINE_SPACING)
-                if (header) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            })
-        }
-        table.addView(row)
-    }
-
-    /**
-     * 表头下、合计上各一条细分隔线。
-     *
-     * 不直接用 `?attr/colorOutlineVariant` —— 实测它在这个主题里解析成 0（全透明），
-     * 等于画了个看不见的 View。所以显式给色：浅色用中性灰，深色由 `values-night` 覆盖。
-     */
-    private fun addStatsDivider(table: TableLayout) {
-        table.addView(View(this).apply {
-            layoutParams = TableLayout.LayoutParams(TableLayout.LayoutParams.MATCH_PARENT, dp(1f))
-            setBackgroundColor(
-                androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.stats_divider)
-            )
-        })
-    }
+    private fun renderStats() = lists.showStats(StatsStore.snapshot())
 
     private fun dp(value: Float): Int =
         (value * resources.displayMetrics.density).roundToInt()
 
-    /**
-     * 规则库渲染成"一行一个开关"。
-     *
-     * 没有用 RecyclerView：这里最多几十行，而且整个页面本身在外层 NestedScrollView 里，
-     * 再嵌一个 RecyclerView 又要处理嵌套滚动和 wrap_content 测量，
-     * 得不偿失。直接往 LinearLayout 里塞行反而更简单、更稳。
-     */
     private fun renderRules() {
         val apps = ruleSet.rules.filterNot { it.pkg == DEMO_PKG }
         binding.rulesTitle.text = "${getString(R.string.section_rules)} ${apps.size} 条 · 启用 ${apps.count { it.enabled }}"
 
-        if (binding.rulesContainer.childCount > 0) return
-
-        apps.forEach { rule ->
-            val row = ItemRuleBinding.inflate(layoutInflater, binding.rulesContainer, false)
-            row.ruleName.text = rule.name ?: rule.pkg
-            row.rulePkg.text = rule.pkg
-            row.ruleSwitch.isChecked = rule.enabled
-
-            row.ruleSwitch.contentDescription = row.ruleName.text
-            row.ruleSwitch.setOnCheckedChangeListener { _, checked ->
-                RulePrefs.setEnabled(this, rule.pkg, checked)
-                reloadRules()
-            }
-            binding.rulesContainer.addView(row.root)
-        }
+        lists.rules = apps
     }
 
     /** 开关变更后重新加载规则，并按新的启用状态刷新界面 */
@@ -601,7 +397,6 @@ class MainActivity : AppCompatActivity() {
         ruleSet = RuleRepository(this).load()
         renderRules()
         renderStatus()
-        renderStats()
         toast("改动会在你下次打开该应用时生效")
     }
 
@@ -765,14 +560,5 @@ class MainActivity : AppCompatActivity() {
         const val DEMO_PKG = "com.example.demo"
         const val HEARTBEAT_REFRESH_MS = 5_000L
         const val HEARTBEAT_GRACE_MS = 4_000L
-
-        const val STATS_TEXT_SP = 11f
-        const val STATS_HEADER_SP = 10f
-
-        /** 每格左右留白：表头汉字之间就靠它分开，不留会糊成"启动有广告" */
-        const val STATS_CELL_PAD_DP = 2f
-
-        /** 行高倍率：单行文本只影响行高，1.0 太挤、1.2 又松得和字号不搭 */
-        const val STATS_LINE_SPACING = 1.15f
     }
 }

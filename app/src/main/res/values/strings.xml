@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">广告跳过</string>
+    <string name="nav_home">首页</string>
+    <string name="nav_rules">规则</string>
+    <string name="nav_stats">统计</string>
+    <string name="nav_settings">我的</string>
     <string name="service_label">广告跳过</string>
     <string name="service_description">在你打开其他应用时，自动点击开屏广告上本来就存在的"跳过/关闭"按钮。本服务只读取界面上的文字与位置，所有统计只存在本机，不上传任何内容。</string>
 
@@ -10,6 +14,7 @@
     <string name="clear_log">清空</string>
     <string name="expand">展开</string>
     <string name="collapse">收起</string>
+    <string name="more_records">查看更多</string>
     <string name="rules_hint">关掉的应用不会再被接管。改动在你下次打开该应用时生效。</string>
 
     <string name="section_stats">累计统计</string>
@@ -43,6 +48,7 @@
     <string name="copy_help">复制步骤</string>
     <string name="help_copied">步骤已复制，可以直接粘贴</string>
     <string name="section_theme">夜间模式</string>
+    <string name="liquid_glass">液态玻璃</string>
     <string name="theme_follow">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>

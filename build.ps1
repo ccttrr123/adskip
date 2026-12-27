@@ -39,7 +39,7 @@ if (-not $env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME = Join-Path $root '.grad
 $env:GRADLE_OPTS = '-Dfile.encoding=UTF-8'
 
 # 4) 选择 Gradle：工程内的独立发行版优先（无需联网下载），否则退回 wrapper
-$localGradle = Join-Path $root '_tools\gradle-8.11.1\gradle-8.11.1\bin\gradle.bat'
+$localGradle = Join-Path $root '_tools\gradle-9.6.0\gradle-9.6.0\bin\gradle.bat'
 if (Test-Path $localGradle) {
     Write-Host "使用工程内 Gradle：$localGradle" -ForegroundColor Cyan
     & $localGradle -p $root @Tasks --console=plain

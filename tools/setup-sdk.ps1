@@ -14,10 +14,10 @@
 param(
     [string]$SdkDir = (Join-Path $PSScriptRoot '..\.android-sdk'),
     [string]$ToolsDir = (Join-Path $PSScriptRoot '..\_tools'),
-    [string]$GradleVersion = '8.11.1',
+    [string]$GradleVersion = '9.6.0',
     [string]$CmdlineToolsZip = 'commandlinetools-win-16111833_latest.zip',
-    [string]$PlatformPackage = 'platforms/android-35',
-    [string]$BuildToolsPackage = 'build-tools/35.0.0'
+    [string]$PlatformPackage = 'platforms/android-37.2',
+    [string]$BuildToolsPackage = 'build-tools/36.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,12 +69,12 @@ $env:ANDROID_USER_HOME = Join-Path $sdkAbs '.user'
 New-Item -ItemType Directory -Force -Path $env:ANDROID_USER_HOME | Out-Null
 
 $androidExe = Join-Path $ctLatest 'bin\android.exe'
-if (-not (Test-Path (Join-Path $sdkAbs 'platforms\android-35'))) {
+if (-not (Test-Path (Join-Path $sdkAbs $PlatformPackage))) {
     Write-Host "### 安装 $PlatformPackage" -ForegroundColor Cyan
     & $androidExe --sdk="$sdkAbs" sdk install $PlatformPackage
     if ($LASTEXITCODE -ne 0) { throw "安装 $PlatformPackage 失败" }
 }
-if (-not (Test-Path (Join-Path $sdkAbs 'build-tools\35.0.0'))) {
+if (-not (Test-Path (Join-Path $sdkAbs $BuildToolsPackage))) {
     Write-Host "### 安装 $BuildToolsPackage" -ForegroundColor Cyan
     & $androidExe --sdk="$sdkAbs" sdk install $BuildToolsPackage
     if ($LASTEXITCODE -ne 0) { throw "安装 $BuildToolsPackage 失败" }

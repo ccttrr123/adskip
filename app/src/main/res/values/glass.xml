@@ -1,17 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="GlassTab">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:paddingVertical">6dp</item>
-        <item name="android:minHeight">50dp</item>
-        <item name="android:drawablePadding">2dp</item>
-        <item name="android:gravity">center</item>
-        <item name="android:focusable">true</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:textStyle">bold</item>
-    </style>
+    <!-- 玻璃底栏和普通底栏共用外框、胶囊内缩及侧边留白。 -->
+    <dimen name="nav_height">64dp</dimen>
+    <dimen name="nav_inset">4dp</dimen>
+    <dimen name="nav_side_margin">22dp</dimen>
     <style name="SectionTitle">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
@@ -53,6 +45,7 @@
         <item name="colorPrimary">@color/iris_action</item>
     </style>
     <style name="GlassPanel">
+        <item name="android:tag">glass_panel</item>
         <item name="android:background">@drawable/glass_panel</item>
         <item name="android:elevation">2dp</item>
         <item name="android:outlineSpotShadowColor">#55476591</item>

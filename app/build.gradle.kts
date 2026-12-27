@@ -2,7 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // 签名信息从项目根的 signing.properties 读取（该文件已在 .gitignore 里，绝不入库）。
@@ -16,7 +16,9 @@ val hasSigning = !signingProps.getProperty("storeFile").isNullOrBlank()
 
 android {
     namespace = "io.github.adskip"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "io.github.adskip"
@@ -53,12 +55,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         viewBinding = true
+        compose = true
     }
 
     testOptions {
@@ -70,6 +69,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.compose.foundation:foundation:1.13.0")
+    implementation("androidx.compose.ui:ui:1.13.0")
+    implementation("io.github.kyant0:backdrop:2.0.2")
+    implementation("io.github.kyant0:shapes:1.2.1")
 
     // 纯 Java 的 JSON 解析：可脱离 Android 运行时做单元测试，且为 Apache-2.0，符合 F-Droid 要求
     implementation("com.google.code.gson:gson:2.11.0")
